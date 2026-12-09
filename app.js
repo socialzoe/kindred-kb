@@ -24,17 +24,20 @@
     red: {
       key: "red",
       label: "族群 · 猎手",
-      rune: "ᚦ"
+      rune: "ᚦ",
+      img: "assets/foldartal-hunter.png"
     },
     blue: {
       key: "blue",
       label: "自然 · 冰原",
-      rune: "ᛟ"
+      rune: "ᛟ",
+      img: "assets/foldartal-nest.png"
     },
     green: {
       key: "green",
       label: "灵魂 · 视相",
-      rune: "ᛇ"
+      rune: "ᛇ",
+      img: "assets/foldartal-canopy.png"
     }
   };
 
@@ -64,22 +67,22 @@
     life: "生活"
   };
 
-  // 萨米密文板宣告祝词池（源自 PRTS 探索者的银凇止境/密文板研究 + 经典冰原对句）
+  // 萨米密文板宣告祝词池（源自 PRTS 探索者的银凇止境/密文板研究 + 官方密文板原图）
   const FOLDARTAL_COUPLETS = {
     work: [
-      { upper: "千秋一瞥风雪中", lower: "炽心越无垠", source: "银凇止境 · 远征铭文" },
-      { upper: "行于高处如星辰", lower: "俯瞰霜雪色", source: "自然 · 乔木" },
-      { upper: "地上炬火借白日", lower: "照临寒冬夜", source: "灵魂 · 光芒" },
-      { upper: "卜问天地通万灵", lower: "寻求我去路", source: "族群 · 雪祀" },
-      { upper: "昼登树梢暮瞭望", lower: "执火守族士", source: "自然 · 巡视" },
-      { upper: "引弓捕影风声切", lower: "逐猎无终日", source: "族群 · 猎手" }
+      { upper: "千秋一瞥风雪中", lower: "炽心越无垠", source: "银凇止境 · 远征铭文", img: "assets/foldartal-light.png" },
+      { upper: "行于高处如星辰", lower: "俯瞰霜雪色", source: "自然 · 乔木", img: "assets/foldartal-canopy.png" },
+      { upper: "地上炬火借白日", lower: "照临寒冬夜", source: "灵魂 · 光芒", img: "assets/foldartal-light.png" },
+      { upper: "卜问天地通万灵", lower: "寻求我去路", source: "族群 · 雪祀", img: "assets/foldartal-eye.png" },
+      { upper: "昼登树梢暮瞭望", lower: "执火守族士", source: "自然 · 巡视", img: "assets/foldartal-nest.png" },
+      { upper: "引弓捕影风声切", lower: "逐猎无终日", source: "族群 · 猎手", img: "assets/foldartal-hunter.png" }
     ],
     life: [
-      { upper: "拣木拾枝寻荫庇", lower: "檐下无寒风", source: "自然 · 筑巢" },
-      { upper: "合眼匍匐入梦乡", lower: "暂离此间事", source: "自然 · 歇息" },
-      { upper: "食粮满篮水满罐", lower: "今生复何求", source: "灵魂 · 满足" },
-      { upper: "拂雪穿林离族树", lower: "眷恋更难行", source: "自然 · 迁徙" },
-      { upper: "千秋一瞥风雪中", lower: "炽心越无垠", source: "银凇止境 · 远征铭文" }
+      { upper: "拣木拾枝寻荫庇", lower: "檐下无寒风", source: "自然 · 筑巢", img: "assets/foldartal-nest.png" },
+      { upper: "合眼匍匐入梦乡", lower: "暂离此间事", source: "自然 · 歇息", img: "assets/foldartal-respite.png" },
+      { upper: "食粮满篮水满罐", lower: "今生复何求", source: "灵魂 · 满足", img: "assets/foldartal-canopy.png" },
+      { upper: "拂雪穿林离族树", lower: "眷恋更难行", source: "自然 · 迁徙", img: "assets/foldartal-eye.png" },
+      { upper: "千秋一瞥风雪中", lower: "炽心越无垠", source: "银凇止境 · 远征铭文", img: "assets/foldartal-light.png" }
     ]
   };
 
@@ -1092,6 +1095,9 @@
     const groupKey = domain === "life" ? "green" : "blue";
 
     overlay.setAttribute("data-group", groupKey);
+    if (els.declarationEmblem && item.img) {
+      els.declarationEmblem.src = item.img;
+    }
     els.declarationKicker.textContent = domain === "life" ? "ᛒ · 法玛谋篇 · 密文宣告" : "ᛟ · 艾塔布局 · 密文宣告";
     els.declarationUpper.textContent = item.upper;
     els.declarationLower.textContent = item.lower;
@@ -1102,6 +1108,7 @@
     const clone = els.declarationInner.cloneNode(true);
     els.declarationInner.replaceWith(clone);
     els.declarationInner = clone;
+    els.declarationEmblem = document.getElementById("declaration-emblem");
     els.declarationKicker = document.getElementById("declaration-kicker");
     els.declarationUpper = document.getElementById("declaration-upper");
     els.declarationLower = document.getElementById("declaration-lower");
@@ -1109,7 +1116,7 @@
 
     declarationTimer = setTimeout(() => {
       dismissDeclarationOverlay();
-    }, 1050);
+    }, 2400);
   }
 
   function dismissDeclarationOverlay() {
@@ -1120,7 +1127,7 @@
     setTimeout(() => {
       overlay.classList.add("hidden");
       overlay.classList.remove("leaving");
-    }, 280);
+    }, 620);
   }
 
   function syncDomainUi() {
@@ -1525,6 +1532,7 @@
     samiHorizon: document.getElementById("sami-horizon"),
     declarationOverlay: document.getElementById("declaration-overlay"),
     declarationInner: document.getElementById("declaration-inner"),
+    declarationEmblem: document.getElementById("declaration-emblem"),
     declarationKicker: document.getElementById("declaration-kicker"),
     declarationUpper: document.getElementById("declaration-upper"),
     declarationLower: document.getElementById("declaration-lower"),
@@ -1847,7 +1855,7 @@
           ${layer2}
           ${layer1}
           <div class="stack-front">
-            <span class="foldartal-watermark" aria-hidden="true">${group.rune}</span>
+            <img src="${group.img}" alt="" class="foldartal-watermark-img" aria-hidden="true">
             <div class="stack-head">
               <span class="group-badge"><span>${group.rune}</span><span>${group.label}</span></span>
               <span class="stack-count-badge"><span class="stack-stars">${stars}</span>${items.length} 枚密文</span>

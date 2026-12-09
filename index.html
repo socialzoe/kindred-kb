@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KINDRED · 银凇密文知识库</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="styles.css?v=20261209-10">
+  <link rel="stylesheet" href="styles.css?v=20261209-11">
 </head>
 <body>
   <!-- 极北风雪微粒层 -->
@@ -81,21 +81,10 @@
 
   <!-- ==================== 启动双碑宣告屏（萨米 · 探索者的银凇止境） ==================== -->
   <div class="realm-gate hidden" id="realm-gate" aria-label="选择知识库界域">
-    <!-- 萨米极光天幕 -->
-    <div class="sami-aurora" aria-hidden="true">
-      <div class="aurora-ribbon aurora-1"></div>
-      <div class="aurora-ribbon aurora-2"></div>
-      <div class="aurora-ribbon aurora-3"></div>
-    </div>
-
-    <!-- 低地平线银凇雪原剪影（视差层） -->
-    <div class="sami-horizon" id="sami-horizon" aria-hidden="true">
-      <svg class="horizon-svg horizon-far" viewBox="0 0 1440 260" preserveAspectRatio="none">
-        <path d="M0,260 L0,168 L130,118 L260,152 L420,92 L580,148 L740,78 L920,140 L1090,88 L1270,136 L1440,98 L1440,260 Z"/>
-      </svg>
-      <svg class="horizon-svg horizon-near" viewBox="0 0 1440 220" preserveAspectRatio="none">
-        <path d="M0,220 L0,155 L46,132 L68,158 L98,108 L126,154 L165,122 L195,160 L250,142 L280,165 L350,148 L430,170 L530,152 L640,174 L760,162 L880,175 L980,145 L1035,168 L1085,112 L1120,158 L1162,96 L1198,154 L1242,118 L1280,162 L1338,104 L1374,154 L1440,128 L1440,220 Z"/>
-      </svg>
+    <!-- 明日方舟官方银凇止境主视觉背景层 -->
+    <div class="sami-bg-art" id="sami-horizon" aria-hidden="true">
+      <img src="assets/sami-banner.png" alt="" class="sami-bg-img">
+      <div class="sami-bg-veil"></div>
     </div>
 
     <div class="realm-gate-inner">
@@ -105,14 +94,13 @@
           <span class="exp-code" aria-hidden="true">EXPEDITIONER'S JOKLUMARKAR // ᛊᚨᛗᛁ</span>
           <span class="exp-line"></span>
         </div>
-        <h1 class="expedition-title">银凇止境 · 密文归档</h1>
-        <p class="expedition-sub">择一界碑以宣告启程 · 随时可在顶栏自由切界</p>
+        <h1 class="expedition-title">探索者的银凇止境</h1>
+        <p class="expedition-sub">KINDRED 个人密文归档 · 择一界碑宣告启程</p>
       </div>
 
       <div class="realm-steles">
-        <!-- 工作学习界碑（自然 · 冰原蓝） -->
+        <!-- 工作学习界碑（官方蓝板 · 歇息/罗德岛） -->
         <button type="button" class="stele-card" data-realm="work" id="btn-enter-work" data-group="blue">
-          <span class="stele-shimmer" aria-hidden="true"></span>
           <span class="stele-corner tl" aria-hidden="true"></span>
           <span class="stele-corner tr" aria-hidden="true"></span>
           <span class="stele-corner bl" aria-hidden="true"></span>
@@ -124,14 +112,7 @@
           </div>
 
           <div class="stele-emblem" aria-hidden="true">
-            <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.5">
-              <circle cx="60" cy="60" r="46" stroke-opacity="0.28" stroke-dasharray="3 4"/>
-              <polygon points="60,10 104,60 60,110 16,60" stroke-opacity="0.5"/>
-              <polygon points="60,24 90,60 60,96 30,60" stroke-opacity="0.85"/>
-              <path d="M60 8v104M8 60h104" stroke-opacity="0.32"/>
-              <path d="M60 32l14 14-14 14-14-14z" fill="currentColor" fill-opacity="0.16"/>
-              <circle cx="60" cy="60" r="5" fill="currentColor"/>
-            </svg>
+            <img src="assets/foldartal-respite.png" alt="" class="stele-official-img">
           </div>
 
           <div class="stele-body">
@@ -149,9 +130,8 @@
           </div>
         </button>
 
-        <!-- 生活界碑（灵魂 · 极光绿） -->
+        <!-- 生活界碑（官方绿板 · 树冠） -->
         <button type="button" class="stele-card" data-realm="life" id="btn-enter-life" data-group="green">
-          <span class="stele-shimmer" aria-hidden="true"></span>
           <span class="stele-corner tl" aria-hidden="true"></span>
           <span class="stele-corner tr" aria-hidden="true"></span>
           <span class="stele-corner bl" aria-hidden="true"></span>
@@ -163,13 +143,7 @@
           </div>
 
           <div class="stele-emblem" aria-hidden="true">
-            <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.5">
-              <circle cx="60" cy="60" r="46" stroke-opacity="0.28"/>
-              <circle cx="60" cy="60" r="32" stroke-opacity="0.6" stroke-dasharray="6 4"/>
-              <path d="M60 16v88M60 32l20 16M60 32l-20 16M60 54l24 18M60 54l-24 18M60 76l16 12M60 76l-16 12" stroke-opacity="0.82"/>
-              <polygon points="60,48 68,60 60,72 52,60" fill="currentColor" fill-opacity="0.2"/>
-              <circle cx="60" cy="60" r="4" fill="currentColor"/>
-            </svg>
+            <img src="assets/foldartal-canopy.png" alt="" class="stele-official-img">
           </div>
 
           <div class="stele-body">
@@ -195,9 +169,10 @@
   </div>
 
   <!-- ==================== 密文宣告 · 上下联祝词过场层 ==================== -->
-  <div class="declaration-overlay hidden" id="declaration-overlay" role="status" aria-live="polite" title="点击跳过">
-    <div class="declaration-sweep" aria-hidden="true"></div>
+  <div class="declaration-overlay hidden" id="declaration-overlay" role="status" aria-live="polite" title="点击任意处跳过">
+    <div class="declaration-bg" aria-hidden="true"></div>
     <div class="declaration-inner" id="declaration-inner">
+      <img src="assets/foldartal-light.png" alt="" class="declaration-emblem" id="declaration-emblem">
       <div class="declaration-kicker" id="declaration-kicker">ᛊᚨᛗᛁ · 密文宣告</div>
       <div class="declaration-line upper" id="declaration-upper">千秋一瞥风雪中</div>
       <div class="declaration-divider" aria-hidden="true">
@@ -215,12 +190,8 @@
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand" id="btn-brand-home" role="button" tabindex="0" title="返回双界入口（生活 / 工作学习）">
-          <div class="brand-emblem" aria-hidden="true">
-            <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.8">
-              <polygon points="18,2 33,10 33,26 18,34 3,26 3,10" stroke-opacity="0.45"/>
-              <path d="M18 6v24M18 11l8 6M18 11l-8 6M18 22l6-4M18 22l-6-4"/>
-              <circle cx="18" cy="18" r="2.2" fill="currentColor" stroke="none"/>
-            </svg>
+          <div class="brand-emblem brand-emblem-official" aria-hidden="true">
+            <img src="assets/foldartal-light.png" alt="">
           </div>
           <div class="brand-text">
             <div class="brand-title-row">
@@ -711,7 +682,7 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-  <script src="data.js?v=20261209-10"></script>
-  <script src="app.js?v=20261209-10"></script>
+  <script src="data.js?v=20261209-11"></script>
+  <script src="app.js?v=20261209-11"></script>
 </body>
 </html>
