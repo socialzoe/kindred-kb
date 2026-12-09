@@ -64,6 +64,25 @@
     life: "生活"
   };
 
+  // 萨米密文板宣告祝词池（源自 PRTS 探索者的银凇止境/密文板研究 + 经典冰原对句）
+  const FOLDARTAL_COUPLETS = {
+    work: [
+      { upper: "千秋一瞥风雪中", lower: "炽心越无垠", source: "银凇止境 · 远征铭文" },
+      { upper: "行于高处如星辰", lower: "俯瞰霜雪色", source: "自然 · 乔木" },
+      { upper: "地上炬火借白日", lower: "照临寒冬夜", source: "灵魂 · 光芒" },
+      { upper: "卜问天地通万灵", lower: "寻求我去路", source: "族群 · 雪祀" },
+      { upper: "昼登树梢暮瞭望", lower: "执火守族士", source: "自然 · 巡视" },
+      { upper: "引弓捕影风声切", lower: "逐猎无终日", source: "族群 · 猎手" }
+    ],
+    life: [
+      { upper: "拣木拾枝寻荫庇", lower: "檐下无寒风", source: "自然 · 筑巢" },
+      { upper: "合眼匍匐入梦乡", lower: "暂离此间事", source: "自然 · 歇息" },
+      { upper: "食粮满篮水满罐", lower: "今生复何求", source: "灵魂 · 满足" },
+      { upper: "拂雪穿林离族树", lower: "眷恋更难行", source: "自然 · 迁徙" },
+      { upper: "千秋一瞥风雪中", lower: "炽心越无垠", source: "银凇止境 · 远征铭文" }
+    ]
+  };
+
   const LIFE_KEYWORD_RE = /生活|日常|读书|观影|电影|旅行|美食|运动|健康|兴趣|爱好|情感|家庭|音乐|摄影/;
 
   function inferCardDomain(card) {
@@ -1046,7 +1065,9 @@
     }
   }
 
-  function enterRealm(domain) {
+  let declarationTimer = null;
+
+  function enterRealm(domain, withDeclaration = false) {
     state.domain = domain === "life" ? "life" : "work";
     state.selectedCategory = "全部";
     state.expandedCategory = null;
@@ -1055,6 +1076,51 @@
     els.appShell.classList.remove("locked");
     syncDomainUi();
     renderAll();
+
+    if (withDeclaration && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      playDeclarationOverlay(state.domain);
+    }
+  }
+
+  function playDeclarationOverlay(domain) {
+    const overlay = els.declarationOverlay;
+    if (!overlay) return;
+    clearTimeout(declarationTimer);
+
+    const pool = FOLDARTAL_COUPLETS[domain] || FOLDARTAL_COUPLETS.work;
+    const item = pool[Math.floor(Math.random() * pool.length)];
+    const groupKey = domain === "life" ? "green" : "blue";
+
+    overlay.setAttribute("data-group", groupKey);
+    els.declarationKicker.textContent = domain === "life" ? "ᛒ · 法玛谋篇 · 密文宣告" : "ᛟ · 艾塔布局 · 密文宣告";
+    els.declarationUpper.textContent = item.upper;
+    els.declarationLower.textContent = item.lower;
+    els.declarationSource.textContent = `—— ${item.source} ——`;
+
+    // 重置 CSS 动画以便每次进入都完整播放
+    overlay.classList.remove("hidden", "leaving");
+    const clone = els.declarationInner.cloneNode(true);
+    els.declarationInner.replaceWith(clone);
+    els.declarationInner = clone;
+    els.declarationKicker = document.getElementById("declaration-kicker");
+    els.declarationUpper = document.getElementById("declaration-upper");
+    els.declarationLower = document.getElementById("declaration-lower");
+    els.declarationSource = document.getElementById("declaration-source");
+
+    declarationTimer = setTimeout(() => {
+      dismissDeclarationOverlay();
+    }, 1050);
+  }
+
+  function dismissDeclarationOverlay() {
+    clearTimeout(declarationTimer);
+    const overlay = els.declarationOverlay;
+    if (!overlay || overlay.classList.contains("hidden")) return;
+    overlay.classList.add("leaving");
+    setTimeout(() => {
+      overlay.classList.add("hidden");
+      overlay.classList.remove("leaving");
+    }, 280);
   }
 
   function syncDomainUi() {
@@ -1456,6 +1522,13 @@
     // 解锁屏与双界入口
     authGate: document.getElementById("auth-gate"),
     realmGate: document.getElementById("realm-gate"),
+    samiHorizon: document.getElementById("sami-horizon"),
+    declarationOverlay: document.getElementById("declaration-overlay"),
+    declarationInner: document.getElementById("declaration-inner"),
+    declarationKicker: document.getElementById("declaration-kicker"),
+    declarationUpper: document.getElementById("declaration-upper"),
+    declarationLower: document.getElementById("declaration-lower"),
+    declarationSource: document.getElementById("declaration-source"),
     btnEnterWork: document.getElementById("btn-enter-work"),
     btnEnterLife: document.getElementById("btn-enter-life"),
     realmStatWorkCards: document.getElementById("realm-stat-work-cards"),
@@ -1754,7 +1827,7 @@
       return b.latestTime - a.latestTime;
     });
 
-    els.stacksGrid.innerHTML = stacks.map(stack => {
+    els.stacksGrid.innerHTML = stacks.map((stack, idx) => {
       const { category, items, group } = stack;
       const lead = items[0];
       const leadSummary = lead.summary || stripMarkdown(lead.content).slice(0, 96) || "点击展开查看该分类下的全部密文卡片。";
@@ -1765,18 +1838,19 @@
         </li>
       `).join("");
 
+      const stars = items.length >= 3 ? "✶" : (items.length === 2 ? "✦✦" : "✦");
       const layer2 = items.length >= 3 ? `<div class="stack-layer stack-layer-2" aria-hidden="true"></div>` : "";
       const layer1 = items.length >= 2 ? `<div class="stack-layer stack-layer-1" aria-hidden="true"></div>` : "";
 
       return `
-        <article class="stack-deck" data-stack-category="${escapeHtml(category)}" data-group="${group.key}" tabindex="0" role="button" aria-label="展开 ${escapeHtml(category)} 堆叠，共 ${items.length} 枚密文">
+        <article class="stack-deck" style="animation-delay:${Math.min(idx * 55, 330)}ms" data-stack-category="${escapeHtml(category)}" data-group="${group.key}" tabindex="0" role="button" aria-label="展开 ${escapeHtml(category)} 堆叠，共 ${items.length} 枚密文">
           ${layer2}
           ${layer1}
           <div class="stack-front">
             <span class="foldartal-watermark" aria-hidden="true">${group.rune}</span>
             <div class="stack-head">
               <span class="group-badge"><span>${group.rune}</span><span>${group.label}</span></span>
-              <span class="stack-count-badge">${items.length} 枚密文</span>
+              <span class="stack-count-badge"><span class="stack-stars">${stars}</span>${items.length} 枚密文</span>
             </div>
             <h3 class="stack-cat-title">${escapeHtml(category)}</h3>
             <p class="stack-lead-summary">${escapeHtml(leadSummary)}</p>
@@ -2839,14 +2913,21 @@
 
   // ==================== 事件绑定 ====================
   function bindEvents() {
-    // 双界入口与顶部界域切换
-    els.btnEnterWork.addEventListener("click", () => enterRealm("work"));
-    els.btnEnterLife.addEventListener("click", () => enterRealm("life"));
+    // 双界入口（带密文宣告过场 + 银凇地平线微视差）与顶部界域切换
+    els.btnEnterWork.addEventListener("click", () => enterRealm("work", true));
+    els.btnEnterLife.addEventListener("click", () => enterRealm("life", true));
+    els.declarationOverlay.addEventListener("click", dismissDeclarationOverlay);
+    els.realmGate.addEventListener("pointermove", (e) => {
+      if (!els.samiHorizon) return;
+      const nx = (e.clientX / window.innerWidth - 0.5) * 18;
+      const ny = (e.clientY / window.innerHeight - 0.5) * 8;
+      els.samiHorizon.style.transform = `translate3d(${(-nx).toFixed(1)}px, ${(-ny).toFixed(1)}px, 0)`;
+    });
     els.btnRealmWork.addEventListener("click", () => {
-      if (state.domain !== "work") enterRealm("work");
+      if (state.domain !== "work") enterRealm("work", false);
     });
     els.btnRealmLife.addEventListener("click", () => {
-      if (state.domain !== "life") enterRealm("life");
+      if (state.domain !== "life") enterRealm("life", false);
     });
     els.btnBrandHome.addEventListener("click", openRealmGate);
     els.btnBrandHome.addEventListener("keydown", (e) => {

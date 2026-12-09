@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KINDRED · 银凇密文知识库</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="styles.css?v=20261209-9">
+  <link rel="stylesheet" href="styles.css?v=20261209-10">
 </head>
 <body>
   <!-- 极北风雪微粒层 -->
@@ -79,45 +79,111 @@
     </div>
   </div>
 
-  <!-- ==================== 启动双界入口（生活 / 工作学习） ==================== -->
-  <div class="realm-gate hidden" id="realm-gate" aria-label="选择知识库领域">
+  <!-- ==================== 启动双碑宣告屏（萨米 · 探索者的银凇止境） ==================== -->
+  <div class="realm-gate hidden" id="realm-gate" aria-label="选择知识库界域">
+    <!-- 萨米极光天幕 -->
+    <div class="sami-aurora" aria-hidden="true">
+      <div class="aurora-ribbon aurora-1"></div>
+      <div class="aurora-ribbon aurora-2"></div>
+      <div class="aurora-ribbon aurora-3"></div>
+    </div>
+
+    <!-- 低地平线银凇雪原剪影（视差层） -->
+    <div class="sami-horizon" id="sami-horizon" aria-hidden="true">
+      <svg class="horizon-svg horizon-far" viewBox="0 0 1440 260" preserveAspectRatio="none">
+        <path d="M0,260 L0,168 L130,118 L260,152 L420,92 L580,148 L740,78 L920,140 L1090,88 L1270,136 L1440,98 L1440,260 Z"/>
+      </svg>
+      <svg class="horizon-svg horizon-near" viewBox="0 0 1440 220" preserveAspectRatio="none">
+        <path d="M0,220 L0,155 L46,132 L68,158 L98,108 L126,154 L165,122 L195,160 L250,142 L280,165 L350,148 L430,170 L530,152 L640,174 L760,162 L880,175 L980,145 L1035,168 L1085,112 L1120,158 L1162,96 L1198,154 L1242,118 L1280,162 L1338,104 L1374,154 L1440,128 L1440,220 Z"/>
+      </svg>
+    </div>
+
     <div class="realm-gate-inner">
       <div class="realm-gate-header">
-        <div class="sami-kicker" style="justify-content: center;">
-          <span class="rune-strip" aria-hidden="true">ᛊᚨᛗᛁ · SELECT ARCHIVE REALM</span>
+        <div class="expedition-kicker">
+          <span class="exp-line"></span>
+          <span class="exp-code" aria-hidden="true">EXPEDITIONER'S JOKLUMARKAR // ᛊᚨᛗᛁ</span>
+          <span class="exp-line"></span>
         </div>
-        <h1>选择今日开启的密文界域</h1>
-        <p>将「工作学习」与「生活」分离归档，随时可在顶部自由切换。</p>
+        <h1 class="expedition-title">银凇止境 · 密文归档</h1>
+        <p class="expedition-sub">择一界碑以宣告启程 · 随时可在顶栏自由切界</p>
       </div>
 
-      <div class="realm-cards">
-        <button type="button" class="realm-card" data-realm="work" id="btn-enter-work" data-group="blue">
-          <span class="realm-watermark" aria-hidden="true">ᛟ</span>
-          <div class="realm-card-top">
-            <span class="group-badge"><span>ᛟ</span><span>WORK &amp; STUDY</span></span>
-            <span class="realm-enter-arrow">进入界域 →</span>
+      <div class="realm-steles">
+        <!-- 工作学习界碑（自然 · 冰原蓝） -->
+        <button type="button" class="stele-card" data-realm="work" id="btn-enter-work" data-group="blue">
+          <span class="stele-shimmer" aria-hidden="true"></span>
+          <span class="stele-corner tl" aria-hidden="true"></span>
+          <span class="stele-corner tr" aria-hidden="true"></span>
+          <span class="stele-corner bl" aria-hidden="true"></span>
+          <span class="stele-corner br" aria-hidden="true"></span>
+
+          <div class="stele-head">
+            <span class="stele-stars" aria-hidden="true">✦ ✶ ✦</span>
+            <span class="stele-tag">艾塔布局 · WORK &amp; STUDY</span>
           </div>
-          <h2>工作学习</h2>
-          <p>沉淀项目复盘、技术要点、架构设计、踩坑指南与效率方法论。</p>
-          <div class="realm-stats">
-            <span id="realm-stat-work-cards">0 枚密文</span>
-            <span>·</span>
-            <span id="realm-stat-work-essays">0 条随笔</span>
+
+          <div class="stele-emblem" aria-hidden="true">
+            <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.5">
+              <circle cx="60" cy="60" r="46" stroke-opacity="0.28" stroke-dasharray="3 4"/>
+              <polygon points="60,10 104,60 60,110 16,60" stroke-opacity="0.5"/>
+              <polygon points="60,24 90,60 60,96 30,60" stroke-opacity="0.85"/>
+              <path d="M60 8v104M8 60h104" stroke-opacity="0.32"/>
+              <path d="M60 32l14 14-14 14-14-14z" fill="currentColor" fill-opacity="0.16"/>
+              <circle cx="60" cy="60" r="5" fill="currentColor"/>
+            </svg>
+          </div>
+
+          <div class="stele-body">
+            <h2>工作学习</h2>
+            <p class="stele-verse">千秋一瞥风雪中，炽心越无垠</p>
+          </div>
+
+          <div class="stele-foot">
+            <div class="stele-counts">
+              <span id="realm-stat-work-cards">0 枚密文</span>
+              <span class="sep">·</span>
+              <span id="realm-stat-work-essays">0 条随笔</span>
+            </div>
+            <span class="stele-cta">▸ 宣告进入</span>
           </div>
         </button>
 
-        <button type="button" class="realm-card" data-realm="life" id="btn-enter-life" data-group="green">
-          <span class="realm-watermark" aria-hidden="true">ᛒ</span>
-          <div class="realm-card-top">
-            <span class="group-badge"><span>ᛒ</span><span>LIFE &amp; DAILY</span></span>
-            <span class="realm-enter-arrow">进入界域 →</span>
+        <!-- 生活界碑（灵魂 · 极光绿） -->
+        <button type="button" class="stele-card" data-realm="life" id="btn-enter-life" data-group="green">
+          <span class="stele-shimmer" aria-hidden="true"></span>
+          <span class="stele-corner tl" aria-hidden="true"></span>
+          <span class="stele-corner tr" aria-hidden="true"></span>
+          <span class="stele-corner bl" aria-hidden="true"></span>
+          <span class="stele-corner br" aria-hidden="true"></span>
+
+          <div class="stele-head">
+            <span class="stele-stars" aria-hidden="true">✦ ✶ ✦</span>
+            <span class="stele-tag">法玛谋篇 · LIFE &amp; DAILY</span>
           </div>
-          <h2>生活</h2>
-          <p>安放日常观测、读书观影、旅行见闻、兴趣爱好与零散生活灵感。</p>
-          <div class="realm-stats">
-            <span id="realm-stat-life-cards">0 枚密文</span>
-            <span>·</span>
-            <span id="realm-stat-life-essays">0 条随笔</span>
+
+          <div class="stele-emblem" aria-hidden="true">
+            <svg viewBox="0 0 120 120" fill="none" stroke="currentColor" stroke-width="1.5">
+              <circle cx="60" cy="60" r="46" stroke-opacity="0.28"/>
+              <circle cx="60" cy="60" r="32" stroke-opacity="0.6" stroke-dasharray="6 4"/>
+              <path d="M60 16v88M60 32l20 16M60 32l-20 16M60 54l24 18M60 54l-24 18M60 76l16 12M60 76l-16 12" stroke-opacity="0.82"/>
+              <polygon points="60,48 68,60 60,72 52,60" fill="currentColor" fill-opacity="0.2"/>
+              <circle cx="60" cy="60" r="4" fill="currentColor"/>
+            </svg>
+          </div>
+
+          <div class="stele-body">
+            <h2>生活</h2>
+            <p class="stele-verse">拣木拾枝寻荫庇，檐下无寒风</p>
+          </div>
+
+          <div class="stele-foot">
+            <div class="stele-counts">
+              <span id="realm-stat-life-cards">0 枚密文</span>
+              <span class="sep">·</span>
+              <span id="realm-stat-life-essays">0 条随笔</span>
+            </div>
+            <span class="stele-cta">▸ 宣告进入</span>
           </div>
         </button>
       </div>
@@ -125,6 +191,22 @@
       <div class="realm-gate-footer">
         <span id="realm-sync-hint">已连接云端档案</span>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== 密文宣告 · 上下联祝词过场层 ==================== -->
+  <div class="declaration-overlay hidden" id="declaration-overlay" role="status" aria-live="polite" title="点击跳过">
+    <div class="declaration-sweep" aria-hidden="true"></div>
+    <div class="declaration-inner" id="declaration-inner">
+      <div class="declaration-kicker" id="declaration-kicker">ᛊᚨᛗᛁ · 密文宣告</div>
+      <div class="declaration-line upper" id="declaration-upper">千秋一瞥风雪中</div>
+      <div class="declaration-divider" aria-hidden="true">
+        <span></span>
+        <i>✶</i>
+        <span></span>
+      </div>
+      <div class="declaration-line lower" id="declaration-lower">炽心越无垠</div>
+      <div class="declaration-source" id="declaration-source"></div>
     </div>
   </div>
 
@@ -629,7 +711,7 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-  <script src="data.js?v=20261209-9"></script>
-  <script src="app.js?v=20261209-9"></script>
+  <script src="data.js?v=20261209-10"></script>
+  <script src="app.js?v=20261209-10"></script>
 </body>
 </html>
