@@ -42,16 +42,41 @@
     "踩坑指南": "red",
     "复盘": "red",
     "实战": "red",
+    "运动健康": "red",
+    "兴趣爱好": "red",
     "技术沉淀": "blue",
     "架构设计": "blue",
     "前端": "blue",
     "后端": "blue",
     "工程": "blue",
+    "旅行见闻": "blue",
     "使用指南": "green",
     "工具效率": "green",
     "读书笔记": "green",
-    "方法论": "green"
+    "方法论": "green",
+    "生活日常": "green",
+    "读书观影": "green"
   };
+
+  const DOMAIN_LABEL = {
+    work: "工作学习",
+    life: "生活"
+  };
+
+  const LIFE_KEYWORD_RE = /生活|日常|读书|观影|电影|旅行|美食|运动|健康|兴趣|爱好|情感|家庭|音乐|摄影/;
+
+  function inferCardDomain(card) {
+    if (card && (card.domain === "work" || card.domain === "life")) return card.domain;
+    const text = [card?.category || "", ...(card?.tags || [])].join(" ");
+    return LIFE_KEYWORD_RE.test(text) ? "life" : "work";
+  }
+
+  function inferEssayDomain(essay) {
+    if (essay && (essay.domain === "work" || essay.domain === "life")) return essay.domain;
+    if (essay?.mood === "日常") return "life";
+    const text = [essay?.title || "", ...(essay?.tags || [])].join(" ");
+    return LIFE_KEYWORD_RE.test(text) ? "life" : "work";
+  }
 
   function getCategoryGroup(category) {
     const name = (category || "未分类").trim();
@@ -68,6 +93,7 @@
 
   // ==================== 状态管理 ====================
   const state = {
+    domain: "work", // 'work' | 'life'
     view: "knowledge", // 'knowledge' | 'essays'
     viewMode: localStorage.getItem(VIEW_MODE_KEY) === "grid" ? "grid" : "stack",
     expandedCategory: null, // 堆叠模式下展开的分类名
@@ -93,9 +119,17 @@
   function normalizeData(raw) {
     const src = raw && typeof raw === "object" ? raw : {};
     const deleted = src.deletedIds && typeof src.deletedIds === "object" ? src.deletedIds : {};
+    const cards = (Array.isArray(src.cards) ? src.cards : []).map(c => ({
+      ...c,
+      domain: inferCardDomain(c)
+    }));
+    const essays = (Array.isArray(src.essays) ? src.essays : []).map(e => ({
+      ...e,
+      domain: inferEssayDomain(e)
+    }));
     return {
-      cards: Array.isArray(src.cards) ? src.cards : [],
-      essays: Array.isArray(src.essays) ? src.essays : [],
+      cards,
+      essays,
       deletedIds: {
         cards: Array.isArray(deleted.cards) ? deleted.cards.slice(-200) : [],
         essays: Array.isArray(deleted.essays) ? deleted.essays.slice(-200) : []
@@ -444,13 +478,44 @@
       els.ghToken.value = state.ghConfig.token;
     }
     els.btnLocalOnly.classList.toggle("hidden", !IS_LOCAL_HOST);
+    els.realmGate.classList.add("hidden");
     els.authGate.classList.remove("hidden");
     els.appShell.classList.add("locked");
   }
 
-  function unlockApp() {
+  function openRealmGate() {
+    updateCounts();
+    els.authGate.classList.add("hidden");
+    els.appShell.classList.add("locked");
+    els.realmGate.classList.remove("hidden");
+    if (els.realmSyncHint) {
+      els.realmSyncHint.textContent = state.ghConfig
+        ? `已连接云端档案 · ${state.ghConfig.owner}/${state.ghConfig.repo}`
+        : "当前为本机离线模式";
+    }
+  }
+
+  function enterRealm(domain) {
+    state.domain = domain === "life" ? "life" : "work";
+    state.selectedCategory = "全部";
+    state.expandedCategory = null;
+    els.realmGate.classList.add("hidden");
     els.authGate.classList.add("hidden");
     els.appShell.classList.remove("locked");
+    syncDomainUi();
+    renderAll();
+  }
+
+  function syncDomainUi() {
+    els.btnRealmWork.classList.toggle("active", state.domain === "work");
+    els.btnRealmLife.classList.toggle("active", state.domain === "life");
+    if (els.brandRealmSub) {
+      els.brandRealmSub.textContent = `银凇止境 · ${DOMAIN_LABEL[state.domain]}`;
+    }
+  }
+
+  function unlockApp() {
+    openRealmGate();
   }
 
   async function bootstrapAuth() {
@@ -719,8 +784,20 @@
 
   // ==================== DOM 引用 ====================
   const els = {
-    // 解锁屏与同步
+    // 解锁屏与双界入口
     authGate: document.getElementById("auth-gate"),
+    realmGate: document.getElementById("realm-gate"),
+    btnEnterWork: document.getElementById("btn-enter-work"),
+    btnEnterLife: document.getElementById("btn-enter-life"),
+    realmStatWorkCards: document.getElementById("realm-stat-work-cards"),
+    realmStatWorkEssays: document.getElementById("realm-stat-work-essays"),
+    realmStatLifeCards: document.getElementById("realm-stat-life-cards"),
+    realmStatLifeEssays: document.getElementById("realm-stat-life-essays"),
+    realmSyncHint: document.getElementById("realm-sync-hint"),
+    btnBrandHome: document.getElementById("btn-brand-home"),
+    brandRealmSub: document.getElementById("brand-realm-sub"),
+    btnRealmWork: document.getElementById("btn-realm-work"),
+    btnRealmLife: document.getElementById("btn-realm-life"),
     appShell: document.getElementById("app-shell"),
     authForm: document.getElementById("auth-form"),
     authStatus: document.getElementById("auth-status"),
@@ -794,6 +871,7 @@
     cardReadContent: document.getElementById("card-read-content"),
     cardEditForm: document.getElementById("card-edit-form"),
     cardInputTitle: document.getElementById("card-input-title"),
+    cardInputDomain: document.getElementById("card-input-domain"),
     cardInputCategory: document.getElementById("card-input-category"),
     cardInputSummary: document.getElementById("card-input-summary"),
     cardInputTags: document.getElementById("card-input-tags"),
@@ -806,6 +884,7 @@
     btnCancelEssayEdit: document.getElementById("btn-cancel-essay-edit"),
     essayEditForm: document.getElementById("essay-edit-form"),
     editEssayTitle: document.getElementById("edit-essay-title"),
+    editEssayDomain: document.getElementById("edit-essay-domain"),
     editEssayMood: document.getElementById("edit-essay-mood"),
     editEssayTags: document.getElementById("edit-essay-tags"),
     editEssayContent: document.getElementById("edit-essay-content"),
@@ -843,9 +922,27 @@
   }
 
   // ==================== 视图渲染 ====================
+  function getDomainCards(domain = state.domain) {
+    return state.data.cards.filter(c => inferCardDomain(c) === domain);
+  }
+
+  function getDomainEssays(domain = state.domain) {
+    return state.data.essays.filter(e => inferEssayDomain(e) === domain);
+  }
+
   function updateCounts() {
-    els.countKnowledge.textContent = state.data.cards.length;
-    els.countEssays.textContent = state.data.essays.length;
+    const workCards = getDomainCards("work").length;
+    const workEssays = getDomainEssays("work").length;
+    const lifeCards = getDomainCards("life").length;
+    const lifeEssays = getDomainEssays("life").length;
+
+    els.countKnowledge.textContent = state.domain === "life" ? lifeCards : workCards;
+    els.countEssays.textContent = state.domain === "life" ? lifeEssays : workEssays;
+
+    if (els.realmStatWorkCards) els.realmStatWorkCards.textContent = `${workCards} 枚密文`;
+    if (els.realmStatWorkEssays) els.realmStatWorkEssays.textContent = `${workEssays} 条随笔`;
+    if (els.realmStatLifeCards) els.realmStatLifeCards.textContent = `${lifeCards} 枚密文`;
+    if (els.realmStatLifeEssays) els.realmStatLifeEssays.textContent = `${lifeEssays} 条随笔`;
   }
 
   function switchView(view) {
@@ -872,8 +969,9 @@
   }
 
   function renderCategories() {
+    const domainCards = getDomainCards();
     const counts = {};
-    state.data.cards.forEach(c => {
+    domainCards.forEach(c => {
       const cat = c.category || "未分类";
       counts[cat] = (counts[cat] || 0) + 1;
     });
@@ -886,7 +984,7 @@
     }
 
     els.categoryPills.innerHTML = categories.map(cat => {
-      const count = cat === "全部" ? state.data.cards.length : counts[cat];
+      const count = cat === "全部" ? domainCards.length : counts[cat];
       const active = state.selectedCategory === cat ? "active" : "";
       if (cat === "全部") {
         return `<button class="pill ${active}" data-category="全部">全部 <span class="pill-count">${count}</span></button>`;
@@ -911,7 +1009,7 @@
     const q = state.search.trim().toLowerCase();
     const targetCategory = overrideCategory ?? state.selectedCategory;
 
-    const filtered = state.data.cards.filter(card => {
+    const filtered = getDomainCards().filter(card => {
       const cat = card.category || "未分类";
       if (targetCategory !== "全部" && cat !== targetCategory) return false;
       if (state.onlyPinned && !card.pinned) return false;
@@ -1070,7 +1168,7 @@
   // ==================== 冰原随笔渲染 ====================
   function getFilteredEssays() {
     const q = state.search.trim().toLowerCase();
-    return state.data.essays
+    return getDomainEssays()
       .filter(essay => {
         if (state.selectedMood !== "全部" && essay.mood !== state.selectedMood) return false;
         if (!q) return true;
@@ -1153,8 +1251,10 @@
       els.cardModalModeBadge.textContent = card ? "修订密文" : (prefill?.fromEssayId ? "随笔刻录" : "刻录新密文");
       els.cardModalTitle.textContent = card ? "修订知识密文" : "刻录新密文板";
 
+      const defaultCat = state.domain === "life" ? "生活日常" : "项目复盘";
       els.cardInputTitle.value = card ? card.title : (prefill?.title || "");
-      els.cardInputCategory.value = card ? card.category : (prefill?.category || "项目复盘");
+      els.cardInputDomain.value = card ? inferCardDomain(card) : (prefill?.domain || state.domain);
+      els.cardInputCategory.value = card ? card.category : (prefill?.category || defaultCat);
       els.cardInputSummary.value = card ? (card.summary || "") : (prefill?.summary || "");
       els.cardInputTags.value = card ? (card.tags || []).join(", ") : (prefill?.tags || "");
       els.cardInputContent.value = card ? (card.content || "") : (prefill?.content || "");
@@ -1205,6 +1305,7 @@
   function handleSaveCard(e) {
     e.preventDefault();
     const title = els.cardInputTitle.value.trim();
+    const domain = els.cardInputDomain.value === "life" ? "life" : "work";
     const category = els.cardInputCategory.value.trim() || "未分类";
     const summary = els.cardInputSummary.value.trim();
     const tags = parseTags(els.cardInputTags.value);
@@ -1222,6 +1323,7 @@
       if (idx !== -1) {
         state.data.cards[idx] = {
           ...state.data.cards[idx],
+          domain,
           title,
           category,
           summary,
@@ -1237,6 +1339,7 @@
     } else {
       const newCard = {
         id: generateId("card"),
+        domain,
         title,
         category,
         summary,
@@ -1248,12 +1351,18 @@
       };
       state.data.cards.unshift(newCard);
       saveData();
+      if (state.domain !== domain) {
+        state.domain = domain;
+        state.selectedCategory = "全部";
+        state.expandedCategory = null;
+        syncDomainUi();
+      }
       if (state.view !== "knowledge") {
         switchView("knowledge");
       }
       renderAll();
       closeCardModal();
-      showToast("已刻录为新的密文板");
+      showToast(`已刻录至「${DOMAIN_LABEL[domain]}」`);
     }
   }
 
@@ -1271,6 +1380,7 @@
 
     const newEssay = {
       id: generateId("essay"),
+      domain: state.domain,
       title,
       mood: state.composerMood,
       tags,
@@ -1294,6 +1404,7 @@
     if (!essay) return;
     state.editingEssayId = essayId;
     els.editEssayTitle.value = essay.title || "";
+    els.editEssayDomain.value = inferEssayDomain(essay);
     els.editEssayMood.value = essay.mood || "灵感";
     els.editEssayTags.value = (essay.tags || []).join(", ");
     els.editEssayContent.value = essay.content || "";
@@ -1317,6 +1428,7 @@
     if (idx !== -1) {
       state.data.essays[idx] = {
         ...state.data.essays[idx],
+        domain: els.editEssayDomain.value === "life" ? "life" : "work",
         title: els.editEssayTitle.value.trim(),
         mood: els.editEssayMood.value,
         tags: parseTags(els.editEssayTags.value),
@@ -1430,6 +1542,23 @@
 
   // ==================== 事件绑定 ====================
   function bindEvents() {
+    // 双界入口与顶部界域切换
+    els.btnEnterWork.addEventListener("click", () => enterRealm("work"));
+    els.btnEnterLife.addEventListener("click", () => enterRealm("life"));
+    els.btnRealmWork.addEventListener("click", () => {
+      if (state.domain !== "work") enterRealm("work");
+    });
+    els.btnRealmLife.addEventListener("click", () => {
+      if (state.domain !== "life") enterRealm("life");
+    });
+    els.btnBrandHome.addEventListener("click", openRealmGate);
+    els.btnBrandHome.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openRealmGate();
+      }
+    });
+
     // 顶部切换
     els.tabKnowledge.addEventListener("click", () => switchView("knowledge"));
     els.tabEssays.addEventListener("click", () => switchView("essays"));
@@ -1497,15 +1626,17 @@
     });
 
     els.btnNewCardInCat.addEventListener("click", () => {
-      const cat = state.expandedCategory || (state.selectedCategory !== "全部" ? state.selectedCategory : "项目复盘");
-      openCardModal(null, true, { category: cat });
+      const defaultCat = state.domain === "life" ? "生活日常" : "项目复盘";
+      const cat = state.expandedCategory || (state.selectedCategory !== "全部" ? state.selectedCategory : defaultCat);
+      openCardModal(null, true, { category: cat, domain: state.domain });
     });
 
     els.btnNewCard.addEventListener("click", () => {
-      const cat = state.expandedCategory || (state.selectedCategory !== "全部" ? state.selectedCategory : "项目复盘");
-      openCardModal(null, true, { category: cat });
+      const defaultCat = state.domain === "life" ? "生活日常" : "项目复盘";
+      const cat = state.expandedCategory || (state.selectedCategory !== "全部" ? state.selectedCategory : defaultCat);
+      openCardModal(null, true, { category: cat, domain: state.domain });
     });
-    els.btnEmptyNewCard.addEventListener("click", () => openCardModal(null, true));
+    els.btnEmptyNewCard.addEventListener("click", () => openCardModal(null, true, { domain: state.domain }));
 
     // 单张卡片点击
     els.cardsGrid.addEventListener("click", (e) => {
@@ -1620,10 +1751,15 @@
           showToast("随笔已移除");
         }
       } else if (action === "promote") {
+        const essayDomain = inferEssayDomain(essay);
+        const defaultCat = essayDomain === "life"
+          ? "生活日常"
+          : (essay.mood === "复盘" ? "项目复盘" : (essay.mood === "灵感" ? "使用指南" : "技术沉淀"));
         openCardModal(null, true, {
           fromEssayId: essay.id,
+          domain: essayDomain,
           title: essay.title || stripMarkdown(essay.content).slice(0, 24),
-          category: essay.mood === "复盘" ? "项目复盘" : (essay.mood === "灵感" ? "使用指南" : "技术沉淀"),
+          category: defaultCat,
           summary: stripMarkdown(essay.content).slice(0, 90),
           tags: (essay.tags || []).join(", "),
           content: essay.content

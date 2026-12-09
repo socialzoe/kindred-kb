@@ -197,6 +197,188 @@ button svg {
   display: none;
 }
 
+/* ==================== 启动双界入口（生活 / 工作学习） ==================== */
+.realm-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  overflow-y: auto;
+  animation: fadeIn 0.25s ease;
+}
+
+.realm-gate-inner {
+  width: 100%;
+  max-width: 820px;
+}
+
+.realm-gate-header {
+  text-align: center;
+  margin-bottom: 30px;
+}
+
+.realm-gate-header h1 {
+  margin: 6px 0 8px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.realm-gate-header p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 14.5px;
+}
+
+.realm-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+
+.realm-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  min-height: 236px;
+  padding: 26px 26px 22px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--group-color) 8%, var(--surface-elevated)) 0%,
+    var(--surface) 62%
+  );
+  border: 1px solid color-mix(in srgb, var(--group-color) 32%, var(--border));
+  border-top: 3px solid var(--group-color);
+  box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border-inner);
+  overflow: hidden;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease, border-color 0.25s ease;
+}
+
+.realm-card::before {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border: 1px solid color-mix(in srgb, var(--group-color) 16%, transparent);
+  border-radius: 9px;
+  pointer-events: none;
+}
+
+.realm-card:hover,
+.realm-card:focus-visible {
+  transform: translateY(-5px);
+  border-color: var(--group-color);
+  box-shadow: var(--shadow-md), 0 0 26px var(--group-glow);
+  outline: none;
+}
+
+.realm-watermark {
+  position: absolute;
+  right: 16px;
+  bottom: 4px;
+  font-size: 92px;
+  line-height: 1;
+  color: var(--group-color);
+  opacity: 0.08;
+  pointer-events: none;
+  user-select: none;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.realm-card:hover .realm-watermark {
+  opacity: 0.14;
+  transform: scale(1.06);
+}
+
+.realm-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.realm-enter-arrow {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--group-text);
+}
+
+.realm-card h2 {
+  margin: 0 0 8px;
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.realm-card p {
+  margin: 0 0 22px;
+  font-size: 13.8px;
+  line-height: 1.65;
+  color: var(--text-secondary);
+  flex: 1;
+}
+
+.realm-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+  font-size: 12.5px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.realm-gate-footer {
+  text-align: center;
+  margin-top: 20px;
+  font-size: 12.4px;
+  color: var(--text-muted);
+}
+
+/* 顶部界域快捷切换 */
+.realm-switch {
+  display: inline-flex;
+  padding: 3px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.realm-switch-btn {
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.8px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: var(--transition);
+}
+
+.realm-switch-btn:hover {
+  color: var(--text);
+}
+
+.realm-switch-btn.active {
+  background: var(--surface-elevated);
+  border-color: var(--border-strong);
+  color: var(--accent-text);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
 /* ==================== 个人密钥解锁屏 ==================== */
 .auth-gate {
   position: fixed;
@@ -407,6 +589,7 @@ button svg {
   align-items: center;
   gap: 11px;
   flex-shrink: 0;
+  cursor: pointer;
 }
 
 .brand-emblem {
@@ -1902,6 +2085,10 @@ button svg {
 
 /* ==================== Responsive ==================== */
 @media (max-width: 820px) {
+  .realm-cards {
+    grid-template-columns: 1fr;
+  }
+
   .topbar-inner {
     flex-wrap: wrap;
     padding: 10px 16px;

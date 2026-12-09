@@ -78,11 +78,60 @@
     </div>
   </div>
 
+  <!-- ==================== 启动双界入口（生活 / 工作学习） ==================== -->
+  <div class="realm-gate hidden" id="realm-gate" aria-label="选择知识库领域">
+    <div class="realm-gate-inner">
+      <div class="realm-gate-header">
+        <div class="sami-kicker" style="justify-content: center;">
+          <span class="rune-strip" aria-hidden="true">ᛊᚨᛗᛁ · SELECT ARCHIVE REALM</span>
+        </div>
+        <h1>选择今日开启的密文界域</h1>
+        <p>将「工作学习」与「生活」分离归档，随时可在顶部自由切换。</p>
+      </div>
+
+      <div class="realm-cards">
+        <button type="button" class="realm-card" data-realm="work" id="btn-enter-work" data-group="blue">
+          <span class="realm-watermark" aria-hidden="true">ᛟ</span>
+          <div class="realm-card-top">
+            <span class="group-badge"><span>ᛟ</span><span>WORK &amp; STUDY</span></span>
+            <span class="realm-enter-arrow">进入界域 →</span>
+          </div>
+          <h2>工作学习</h2>
+          <p>沉淀项目复盘、技术要点、架构设计、踩坑指南与效率方法论。</p>
+          <div class="realm-stats">
+            <span id="realm-stat-work-cards">0 枚密文</span>
+            <span>·</span>
+            <span id="realm-stat-work-essays">0 条随笔</span>
+          </div>
+        </button>
+
+        <button type="button" class="realm-card" data-realm="life" id="btn-enter-life" data-group="green">
+          <span class="realm-watermark" aria-hidden="true">ᛒ</span>
+          <div class="realm-card-top">
+            <span class="group-badge"><span>ᛒ</span><span>LIFE &amp; DAILY</span></span>
+            <span class="realm-enter-arrow">进入界域 →</span>
+          </div>
+          <h2>生活</h2>
+          <p>安放日常观测、读书观影、旅行见闻、兴趣爱好与零散生活灵感。</p>
+          <div class="realm-stats">
+            <span id="realm-stat-life-cards">0 枚密文</span>
+            <span>·</span>
+            <span id="realm-stat-life-essays">0 条随笔</span>
+          </div>
+        </button>
+      </div>
+
+      <div class="realm-gate-footer">
+        <span id="realm-sync-hint">已连接云端档案</span>
+      </div>
+    </div>
+  </div>
+
   <div class="app-shell locked" id="app-shell">
     <!-- 顶部导航栏 -->
     <header class="topbar">
       <div class="topbar-inner">
-        <div class="brand">
+        <div class="brand" id="btn-brand-home" role="button" tabindex="0" title="返回双界入口（生活 / 工作学习）">
           <div class="brand-emblem" aria-hidden="true">
             <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.8">
               <polygon points="18,2 33,10 33,26 18,34 3,26 3,10" stroke-opacity="0.45"/>
@@ -95,8 +144,13 @@
               <span class="brand-name">KINDRED</span>
               <span class="brand-rune" aria-hidden="true">ᛊᚨᛗᛁ</span>
             </div>
-            <span class="brand-sub">银凇止境 · 个人密文知识库</span>
+            <span class="brand-sub" id="brand-realm-sub">银凇止境 · 工作学习</span>
           </div>
+        </div>
+
+        <div class="realm-switch" role="group" aria-label="切换工作学习或生活">
+          <button class="realm-switch-btn active" data-realm="work" id="btn-realm-work">ᛟ 工作学习</button>
+          <button class="realm-switch-btn" data-realm="life" id="btn-realm-life">ᛒ 生活</button>
         </div>
 
         <nav class="main-nav" aria-label="主分区切换">
@@ -318,6 +372,13 @@
             <input type="text" id="card-input-title" required placeholder="例如：长列表渲染优化实践">
           </div>
           <div class="form-group flex-1">
+            <label for="card-input-domain">所属界域 *</label>
+            <select id="card-input-domain" class="select-input full-width">
+              <option value="work">ᛟ 工作学习</option>
+              <option value="life">ᛒ 生活</option>
+            </select>
+          </div>
+          <div class="form-group flex-1">
             <label for="card-input-category">所属堆叠分类 *</label>
             <input type="text" id="card-input-category" list="category-suggestions" required placeholder="例如：项目复盘">
             <datalist id="category-suggestions">
@@ -327,6 +388,10 @@
               <option value="使用指南">
               <option value="踩坑指南">
               <option value="工具效率">
+              <option value="生活日常">
+              <option value="读书观影">
+              <option value="旅行见闻">
+              <option value="兴趣爱好">
             </datalist>
           </div>
         </div>
@@ -373,6 +438,13 @@
           <input type="text" id="edit-essay-title" placeholder="可留空">
         </div>
         <div class="form-row">
+          <div class="form-group flex-1">
+            <label for="edit-essay-domain">所属界域</label>
+            <select id="edit-essay-domain" class="select-input full-width">
+              <option value="work">ᛟ 工作学习</option>
+              <option value="life">ᛒ 生活</option>
+            </select>
+          </div>
           <div class="form-group flex-1">
             <label for="edit-essay-mood">类型</label>
             <select id="edit-essay-mood" class="select-input full-width">
