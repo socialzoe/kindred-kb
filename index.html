@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KINDRED · 银凇密文知识库</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="styles.css?v=20261209-8">
+  <link rel="stylesheet" href="styles.css?v=20261209-9">
 </head>
 <body>
   <!-- 极北风雪微粒层 -->
@@ -352,6 +352,7 @@
           <h2 id="card-modal-title">知识密文</h2>
         </div>
         <div class="modal-header-actions">
+          <button class="btn-ghost" id="btn-toggle-draw" title="开启/关闭手绘荧光笔与图形标注">🖍 荧光笔</button>
           <button class="btn-ghost" id="btn-toggle-card-edit">编辑</button>
           <button class="icon-btn" id="btn-card-pin" title="修辞置顶" aria-label="修辞置顶">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
@@ -365,12 +366,51 @@
         </div>
       </div>
 
+      <!-- 手绘荧光笔与图形工具栏 -->
+      <div class="draw-toolbar hidden" id="draw-toolbar" role="toolbar" aria-label="荧光笔与图形绘制工具栏">
+        <div class="draw-group" id="draw-tool-group">
+          <button type="button" class="draw-btn active" data-tool="highlighter" title="荧光笔（半透明高亮不遮字）">🖍 荧光笔</button>
+          <button type="button" class="draw-btn" data-tool="pen" title="细笔手绘">🖊 画笔</button>
+          <button type="button" class="draw-btn" data-tool="rect" title="矩形框">▭ 矩形</button>
+          <button type="button" class="draw-btn" data-tool="ellipse" title="圆/椭圆">◯ 圆圈</button>
+          <button type="button" class="draw-btn" data-tool="arrow" title="箭头">↗ 箭头</button>
+          <button type="button" class="draw-btn" data-tool="line" title="直线">╱ 直线</button>
+          <button type="button" class="draw-btn" data-tool="eraser" title="点击删除单条手绘">⌫ 橡皮</button>
+        </div>
+
+        <div class="draw-sep" aria-hidden="true"></div>
+
+        <div class="draw-group" id="draw-color-group" aria-label="画笔颜色">
+          <button type="button" class="color-swatch active" data-color="#FACC15" style="--swatch:#FACC15" title="荧光黄"></button>
+          <button type="button" class="color-swatch" data-color="#FB7185" style="--swatch:#FB7185" title="绯红"></button>
+          <button type="button" class="color-swatch" data-color="#38BDF8" style="--swatch:#38BDF8" title="冰蓝"></button>
+          <button type="button" class="color-swatch" data-color="#34D399" style="--swatch:#34D399" title="极光绿"></button>
+        </div>
+
+        <div class="draw-sep" aria-hidden="true"></div>
+
+        <div class="draw-group" id="draw-size-group" aria-label="笔触粗细">
+          <button type="button" class="draw-btn" data-size="sm">细</button>
+          <button type="button" class="draw-btn active" data-size="md">中</button>
+          <button type="button" class="draw-btn" data-size="lg">粗</button>
+        </div>
+
+        <div class="draw-group draw-actions-right">
+          <button type="button" class="draw-btn" id="btn-draw-undo" title="撤销上一笔 (Ctrl+Z)">↩ 撤销</button>
+          <button type="button" class="draw-btn danger-text" id="btn-draw-clear" title="清空本卡全部手绘">清空</button>
+          <button type="button" class="btn-primary btn-sm" id="btn-draw-done">完成</button>
+        </div>
+      </div>
+
       <!-- 阅读视图 -->
       <div class="modal-body" id="card-read-view">
-        <div class="card-detail-meta" id="card-read-meta"></div>
-        <h1 class="card-detail-title" id="card-read-title"></h1>
-        <p class="card-detail-summary" id="card-read-summary"></p>
-        <div class="markdown-body" id="card-read-content"></div>
+        <div class="card-read-stage" id="card-read-stage">
+          <div class="card-detail-meta" id="card-read-meta"></div>
+          <h1 class="card-detail-title" id="card-read-title"></h1>
+          <p class="card-detail-summary" id="card-read-summary"></p>
+          <div class="markdown-body" id="card-read-content"></div>
+          <svg class="card-draw-layer" id="card-draw-layer" aria-label="手绘标注层"></svg>
+        </div>
       </div>
 
       <!-- 编辑视图 -->
@@ -589,7 +629,7 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-  <script src="data.js?v=20261209-8"></script>
-  <script src="app.js?v=20261209-8"></script>
+  <script src="data.js?v=20261209-9"></script>
+  <script src="app.js?v=20261209-9"></script>
 </body>
 </html>

@@ -1530,11 +1530,21 @@
     cardModalPanel: document.getElementById("card-modal-panel"),
     cardModalModeBadge: document.getElementById("card-modal-mode-badge"),
     cardModalTitle: document.getElementById("card-modal-title"),
+    btnToggleDraw: document.getElementById("btn-toggle-draw"),
     btnToggleCardEdit: document.getElementById("btn-toggle-card-edit"),
     btnCardPin: document.getElementById("btn-card-pin"),
     btnCardDelete: document.getElementById("btn-card-delete"),
     btnCloseCardModal: document.getElementById("btn-close-card-modal"),
+    drawToolbar: document.getElementById("draw-toolbar"),
+    drawToolGroup: document.getElementById("draw-tool-group"),
+    drawColorGroup: document.getElementById("draw-color-group"),
+    drawSizeGroup: document.getElementById("draw-size-group"),
+    btnDrawUndo: document.getElementById("btn-draw-undo"),
+    btnDrawClear: document.getElementById("btn-draw-clear"),
+    btnDrawDone: document.getElementById("btn-draw-done"),
     cardReadView: document.getElementById("card-read-view"),
+    cardReadStage: document.getElementById("card-read-stage"),
+    cardDrawLayer: document.getElementById("card-draw-layer"),
     cardReadMeta: document.getElementById("card-read-meta"),
     cardReadTitle: document.getElementById("card-read-title"),
     cardReadSummary: document.getElementById("card-read-summary"),
@@ -1937,8 +1947,10 @@
     }
 
     if (editMode || !card) {
+      setDrawMode(false);
       els.cardReadView.classList.add("hidden");
       els.cardEditForm.classList.remove("hidden");
+      els.btnToggleDraw.classList.add("hidden");
       els.btnToggleCardEdit.classList.toggle("hidden", !card);
       els.btnToggleCardEdit.textContent = "预览";
       els.btnCardPin.classList.toggle("hidden", !card);
@@ -1960,8 +1972,10 @@
       }
       setTimeout(() => els.cardInputTitle.focus(), 50);
     } else {
+      setDrawMode(false);
       els.cardEditForm.classList.add("hidden");
       els.cardReadView.classList.remove("hidden");
+      els.btnToggleDraw.classList.remove("hidden");
       els.btnToggleCardEdit.classList.remove("hidden");
       els.btnToggleCardEdit.textContent = "编辑";
       els.btnCardPin.classList.remove("hidden");
@@ -1989,6 +2003,7 @@
       applyCardAnnotations(els.cardReadContent, card.annotations || []);
       hydrateGitHubImages(els.cardReadContent);
       hydrateGitHubEmbeds(els.cardReadContent);
+      renderCardDrawings(card);
     }
 
     restoreCardModalSize();
@@ -1997,11 +2012,324 @@
   }
 
   function closeCardModal() {
+    setDrawMode(false);
     hideAllAnnotationOverlays();
     els.cardModal.classList.add("hidden");
     state.activeCardId = null;
     state.isEditingCard = false;
     state.promotingEssayId = null;
+  }
+
+  // ==================== 手绘荧光笔与简单图形标注引擎 ====================
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const drawState = {
+    active: false,
+    tool: "highlighter", // 'highlighter' | 'pen' | 'rect' | 'ellipse' | 'arrow' | 'line' | 'eraser'
+    color: "#FACC15",
+    size: "md", // 'sm' | 'md' | 'lg'
+    draft: null,
+    draftEl: null
+  };
+
+  function getDrawStrokeWidth(tool, size) {
+    if (tool === "highlighter") {
+      return size === "sm" ? 12 : (size === "lg" ? 26 : 18);
+    }
+    return size === "sm" ? 2 : (size === "lg" ? 5 : 3);
+  }
+
+  function buildSmoothPath(points) {
+    if (!points || !points.length) return "";
+    if (points.length === 1) {
+      const [x, y] = points[0];
+      return `M ${x} ${y} L ${x + 0.1} ${y + 0.1}`;
+    }
+    let d = `M ${points[0][0]} ${points[0][1]}`;
+    for (let i = 1; i < points.length - 1; i++) {
+      const midX = ((points[i][0] + points[i + 1][0]) / 2).toFixed(1);
+      const midY = ((points[i][1] + points[i + 1][1]) / 2).toFixed(1);
+      d += ` Q ${points[i][0]} ${points[i][1]} ${midX} ${midY}`;
+    }
+    const last = points[points.length - 1];
+    d += ` L ${last[0]} ${last[1]}`;
+    return d;
+  }
+
+  function buildArrowPath(x1, y1, x2, y2, strokeW) {
+    const angle = Math.atan2(y2 - y1, x2 - x1);
+    const headLen = Math.max(11, strokeW * 4.2);
+    const spread = Math.PI / 6.5;
+    const ax1 = (x2 - headLen * Math.cos(angle - spread)).toFixed(1);
+    const ay1 = (y2 - headLen * Math.sin(angle - spread)).toFixed(1);
+    const ax2 = (x2 - headLen * Math.cos(angle + spread)).toFixed(1);
+    const ay2 = (y2 - headLen * Math.sin(angle + spread)).toFixed(1);
+    return `M ${x1} ${y1} L ${x2} ${y2} M ${ax1} ${ay1} L ${x2} ${y2} L ${ax2} ${ay2}`;
+  }
+
+  function createSvgDrawingElement(item) {
+    let el;
+    const isHighlighter = item.type === "highlighter";
+
+    if (item.type === "highlighter" || item.type === "pen") {
+      el = document.createElementNS(SVG_NS, "path");
+      el.setAttribute("d", buildSmoothPath(item.points));
+      el.setAttribute("fill", "none");
+      el.setAttribute("stroke-linecap", "round");
+      el.setAttribute("stroke-linejoin", "round");
+      if (isHighlighter) {
+        el.setAttribute("class", "draw-stroke-highlighter");
+        el.setAttribute("stroke-opacity", "0.42");
+      } else {
+        el.setAttribute("stroke-opacity", "0.94");
+      }
+    } else if (item.type === "rect") {
+      el = document.createElementNS(SVG_NS, "rect");
+      el.setAttribute("x", Math.min(item.x1, item.x2).toFixed(1));
+      el.setAttribute("y", Math.min(item.y1, item.y2).toFixed(1));
+      el.setAttribute("width", Math.abs(item.x2 - item.x1).toFixed(1));
+      el.setAttribute("height", Math.abs(item.y2 - item.y1).toFixed(1));
+      el.setAttribute("rx", "4");
+      el.setAttribute("fill", "none");
+      el.setAttribute("stroke-opacity", "0.92");
+    } else if (item.type === "ellipse") {
+      el = document.createElementNS(SVG_NS, "ellipse");
+      el.setAttribute("cx", ((item.x1 + item.x2) / 2).toFixed(1));
+      el.setAttribute("cy", ((item.y1 + item.y2) / 2).toFixed(1));
+      el.setAttribute("rx", (Math.abs(item.x2 - item.x1) / 2).toFixed(1));
+      el.setAttribute("ry", (Math.abs(item.y2 - item.y1) / 2).toFixed(1));
+      el.setAttribute("fill", "none");
+      el.setAttribute("stroke-opacity", "0.92");
+    } else if (item.type === "line") {
+      el = document.createElementNS(SVG_NS, "line");
+      el.setAttribute("x1", item.x1);
+      el.setAttribute("y1", item.y1);
+      el.setAttribute("x2", item.x2);
+      el.setAttribute("y2", item.y2);
+      el.setAttribute("stroke-linecap", "round");
+      el.setAttribute("stroke-opacity", "0.92");
+    } else if (item.type === "arrow") {
+      el = document.createElementNS(SVG_NS, "path");
+      el.setAttribute("d", buildArrowPath(item.x1, item.y1, item.x2, item.y2, item.width || 3));
+      el.setAttribute("fill", "none");
+      el.setAttribute("stroke-linecap", "round");
+      el.setAttribute("stroke-linejoin", "round");
+      el.setAttribute("stroke-opacity", "0.94");
+    } else {
+      return null;
+    }
+
+    el.setAttribute("stroke", item.color || "#FACC15");
+    el.setAttribute("stroke-width", String(item.width || 3));
+    if (item.id) el.setAttribute("data-draw-id", item.id);
+    return el;
+  }
+
+  function renderCardDrawings(card = getActiveCard()) {
+    const svg = els.cardDrawLayer;
+    if (!svg) return;
+    svg.innerHTML = "";
+    const list = Array.isArray(card?.drawings) ? card.drawings : [];
+    list.forEach(item => {
+      const el = createSvgDrawingElement(item);
+      if (el) svg.appendChild(el);
+    });
+  }
+
+  function setDrawMode(enabled) {
+    drawState.active = !!enabled;
+    drawState.draft = null;
+    drawState.draftEl = null;
+    els.drawToolbar?.classList.toggle("hidden", !drawState.active);
+    els.btnToggleDraw?.classList.toggle("active-draw", drawState.active);
+    els.cardDrawLayer?.classList.toggle("drawing-active", drawState.active);
+    els.cardDrawLayer?.classList.toggle("eraser-mode", drawState.active && drawState.tool === "eraser");
+    if (drawState.active) {
+      hideAllAnnotationOverlays();
+    }
+  }
+
+  function getStagePoint(e) {
+    const rect = els.cardReadStage.getBoundingClientRect();
+    return [
+      Math.round((e.clientX - rect.left) * 10) / 10,
+      Math.round((e.clientY - rect.top) * 10) / 10
+    ];
+  }
+
+  function initCardDrawingEvents() {
+    const svg = els.cardDrawLayer;
+    if (!svg) return;
+
+    els.btnToggleDraw.addEventListener("click", () => {
+      if (state.isEditingCard || !state.activeCardId) return;
+      setDrawMode(!drawState.active);
+      if (drawState.active) {
+        showToast("已开启手绘模式：可自由使用荧光笔或绘制图形");
+      }
+    });
+
+    els.btnDrawDone.addEventListener("click", () => setDrawMode(false));
+
+    els.drawToolGroup.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-tool]");
+      if (!btn) return;
+      drawState.tool = btn.dataset.tool;
+      els.drawToolGroup.querySelectorAll("button").forEach(b => b.classList.toggle("active", b === btn));
+      svg.classList.toggle("eraser-mode", drawState.active && drawState.tool === "eraser");
+    });
+
+    els.drawColorGroup.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-color]");
+      if (!btn) return;
+      drawState.color = btn.dataset.color;
+      els.drawColorGroup.querySelectorAll("button").forEach(b => b.classList.toggle("active", b === btn));
+    });
+
+    els.drawSizeGroup.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-size]");
+      if (!btn) return;
+      drawState.size = btn.dataset.size;
+      els.drawSizeGroup.querySelectorAll("button").forEach(b => b.classList.toggle("active", b === btn));
+    });
+
+    const undoLastDrawing = () => {
+      const card = getActiveCard();
+      if (!card || !Array.isArray(card.drawings) || !card.drawings.length) return;
+      card.drawings.pop();
+      card.updatedAt = new Date().toISOString();
+      saveData();
+      renderCardDrawings(card);
+    };
+
+    els.btnDrawUndo.addEventListener("click", undoLastDrawing);
+
+    els.btnDrawClear.addEventListener("click", () => {
+      const card = getActiveCard();
+      if (!card || !Array.isArray(card.drawings) || !card.drawings.length) return;
+      if (confirm("确定清空当前密文板上的全部手绘与图形吗？")) {
+        card.drawings = [];
+        card.updatedAt = new Date().toISOString();
+        saveData();
+        renderCardDrawings(card);
+        showToast("已清空本卡手绘标注");
+      }
+    });
+
+    svg.addEventListener("pointerdown", (e) => {
+      if (!drawState.active || e.button !== 0) return;
+      const card = getActiveCard();
+      if (!card) return;
+
+      // 橡皮擦模式：点击任意手绘/图形直接删除
+      if (drawState.tool === "eraser") {
+        const hit = e.target.closest("[data-draw-id]");
+        if (hit && Array.isArray(card.drawings)) {
+          const targetId = hit.getAttribute("data-draw-id");
+          card.drawings = card.drawings.filter(d => d.id !== targetId);
+          card.updatedAt = new Date().toISOString();
+          saveData();
+          renderCardDrawings(card);
+        }
+        return;
+      }
+
+      e.preventDefault();
+      svg.setPointerCapture(e.pointerId);
+      const [x, y] = getStagePoint(e);
+      const width = getDrawStrokeWidth(drawState.tool, drawState.size);
+
+      if (drawState.tool === "highlighter" || drawState.tool === "pen") {
+        drawState.draft = {
+          id: generateId("drw"),
+          type: drawState.tool,
+          color: drawState.color,
+          width,
+          points: [[x, y]]
+        };
+      } else {
+        drawState.draft = {
+          id: generateId("drw"),
+          type: drawState.tool,
+          color: drawState.color,
+          width,
+          x1: x,
+          y1: y,
+          x2: x,
+          y2: y
+        };
+      }
+
+      drawState.draftEl = createSvgDrawingElement(drawState.draft);
+      if (drawState.draftEl) svg.appendChild(drawState.draftEl);
+    });
+
+    svg.addEventListener("pointermove", (e) => {
+      if (!drawState.active || !drawState.draft || !drawState.draftEl) return;
+      e.preventDefault();
+      const [x, y] = getStagePoint(e);
+      const d = drawState.draft;
+
+      if (d.type === "highlighter" || d.type === "pen") {
+        const last = d.points[d.points.length - 1];
+        if (Math.hypot(x - last[0], y - last[1]) < 2.2) return;
+        d.points.push([x, y]);
+        drawState.draftEl.setAttribute("d", buildSmoothPath(d.points));
+      } else {
+        d.x2 = x;
+        d.y2 = y;
+        if (d.type === "rect") {
+          drawState.draftEl.setAttribute("x", Math.min(d.x1, d.x2).toFixed(1));
+          drawState.draftEl.setAttribute("y", Math.min(d.y1, d.y2).toFixed(1));
+          drawState.draftEl.setAttribute("width", Math.abs(d.x2 - d.x1).toFixed(1));
+          drawState.draftEl.setAttribute("height", Math.abs(d.y2 - d.y1).toFixed(1));
+        } else if (d.type === "ellipse") {
+          drawState.draftEl.setAttribute("cx", ((d.x1 + d.x2) / 2).toFixed(1));
+          drawState.draftEl.setAttribute("cy", ((d.y1 + d.y2) / 2).toFixed(1));
+          drawState.draftEl.setAttribute("rx", (Math.abs(d.x2 - d.x1) / 2).toFixed(1));
+          drawState.draftEl.setAttribute("ry", (Math.abs(d.y2 - d.y1) / 2).toFixed(1));
+        } else if (d.type === "line") {
+          drawState.draftEl.setAttribute("x2", d.x2);
+          drawState.draftEl.setAttribute("y2", d.y2);
+        } else if (d.type === "arrow") {
+          drawState.draftEl.setAttribute("d", buildArrowPath(d.x1, d.y1, d.x2, d.y2, d.width));
+        }
+      }
+    });
+
+    const finishStroke = () => {
+      if (!drawState.draft) return;
+      const finished = drawState.draft;
+      drawState.draft = null;
+      drawState.draftEl = null;
+
+      const card = getActiveCard();
+      if (!card) return;
+
+      // 忽略极小的误触图形
+      const isTinyShape =
+        finished.type !== "highlighter" &&
+        finished.type !== "pen" &&
+        Math.hypot(finished.x2 - finished.x1, finished.y2 - finished.y1) < 6;
+      if (isTinyShape) {
+        renderCardDrawings(card);
+        return;
+      }
+
+      if (!Array.isArray(card.drawings)) card.drawings = [];
+      card.drawings.push(finished);
+      card.updatedAt = new Date().toISOString();
+      saveData();
+    };
+
+    svg.addEventListener("pointerup", finishStroke);
+    svg.addEventListener("pointercancel", finishStroke);
+
+    document.addEventListener("keydown", (e) => {
+      if (drawState.active && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        undoLastDrawing();
+      }
+    });
   }
 
   // ==================== 密文板弹窗拖动缩放 ====================
@@ -3029,6 +3357,10 @@
         e.preventDefault();
         els.globalSearch.focus();
       } else if (e.key === "Escape") {
+        if (drawState.active) {
+          setDrawMode(false);
+          return;
+        }
         if (!els.annotationEditor.classList.contains("hidden")) {
           hideAnnotationEditor();
           return;
@@ -3053,6 +3385,7 @@
   initTheme();
   initSnowCanvas();
   initCardModalResize();
+  initCardDrawingEvents();
   bindEvents();
   renderAll();
   bootstrapAuth();

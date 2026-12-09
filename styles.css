@@ -2130,6 +2130,130 @@ textarea.drag-over {
   gap: 5px;
 }
 
+/* ==================== 手绘荧光笔与图形标注层 ==================== */
+.btn-ghost.active-draw {
+  background: var(--pin-soft);
+  color: var(--pin-color);
+  font-weight: 600;
+}
+
+.draw-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 18px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.draw-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.draw-actions-right {
+  margin-left: auto;
+}
+
+.draw-sep {
+  width: 1px;
+  height: 20px;
+  background: var(--border-strong);
+  margin: 0 2px;
+}
+
+.draw-btn {
+  padding: 4px 9px;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.4px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: var(--transition);
+}
+
+.draw-btn:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.draw-btn.active {
+  background: var(--surface-elevated);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
+}
+
+.color-swatch {
+  width: 21px;
+  height: 21px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.color-swatch:hover {
+  transform: scale(1.12);
+}
+
+.color-swatch.active {
+  border-color: var(--text);
+  transform: scale(1.14);
+  box-shadow: 0 0 0 2px var(--surface-elevated);
+}
+
+.card-read-stage {
+  position: relative;
+  min-height: 100%;
+}
+
+.card-draw-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 6;
+  overflow: visible;
+}
+
+.card-draw-layer.drawing-active {
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.card-draw-layer.drawing-active.eraser-mode {
+  cursor: pointer;
+}
+
+.card-draw-layer .draw-stroke-highlighter {
+  mix-blend-mode: multiply;
+}
+
+[data-theme="dark"] .card-draw-layer .draw-stroke-highlighter {
+  mix-blend-mode: screen;
+}
+
+.card-draw-layer.eraser-mode [data-draw-id] {
+  pointer-events: stroke;
+  cursor: pointer;
+}
+
+.card-draw-layer.eraser-mode [data-draw-id]:hover {
+  filter: drop-shadow(0 0 4px var(--danger));
+  opacity: 0.55;
+}
+
 /* ==================== Empty State ==================== */
 .empty-state {
   text-align: center;
