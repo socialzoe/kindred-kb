@@ -1786,6 +1786,19 @@ button svg {
   border-bottom: none;
 }
 
+.markdown-body .md-math-block {
+  margin: 1em 0;
+  padding: 10px 14px;
+  overflow-x: auto;
+  text-align: center;
+  background: color-mix(in srgb, var(--bg-subtle) 65%, transparent);
+  border-radius: var(--radius-sm);
+}
+
+.markdown-body .katex {
+  font-size: 1.04em;
+}
+
 .markdown-body blockquote {
   margin: 0.95em 0;
   padding: 10px 15px;

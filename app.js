@@ -650,8 +650,8 @@
     const body = doc.body;
     if (!body) return null;
 
-    // 仅当剪贴板 HTML 确实包含富文本格式标签时才转换，避免误伤纯代码/原始 Markdown 粘贴
-    const hasRichTags = body.querySelector("h1, h2, h3, h4, h5, h6, strong, b, em, i, code, pre, ul, ol, li, blockquote, table");
+    // 仅当剪贴板 HTML 确实包含富文本格式标签或数学公式时才转换，避免误伤纯代码/原始 Markdown 粘贴
+    const hasRichTags = body.querySelector("h1, h2, h3, h4, h5, h6, strong, b, em, i, code, pre, ul, ol, li, blockquote, table, .katex, .katex-display, math");
     if (!hasRichTags) return null;
 
     // 移除不可见元素或装饰性 SVG 图标
@@ -673,6 +673,19 @@
       if (node.nodeType !== Node.ELEMENT_NODE) return "";
 
       const tag = node.tagName.toLowerCase();
+
+      // 识别 KaTeX / MathML 公式，只提取唯一一份 LaTeX 源码，避免三倍重复文本
+      if (node.classList?.contains("katex-display") || node.classList?.contains("katex") || tag === "math") {
+        const ann = node.querySelector('annotation[encoding="application/x-tex"]') || node.querySelector("annotation");
+        const tex = (ann?.textContent || "").trim();
+        const isBlock = node.classList?.contains("katex-display") || node.getAttribute("display") === "block";
+        if (tex) {
+          return isBlock ? `\n\n$$\n${tex}\n$$\n\n` : `$${tex}$`;
+        }
+        // 没有 annotation 时的兜底：仅取 katex-html 避免重复
+        const fallback = (node.querySelector(".katex-html")?.textContent || node.textContent || "").trim();
+        return fallback ? (isBlock ? `\n\n${fallback}\n\n` : fallback) : "";
+      }
 
       if (tag === "br") return "\n";
       if (tag === "hr") return "\n\n---\n\n";
@@ -1132,19 +1145,46 @@
       .trim();
   }
 
+  function renderLatex(tex, displayMode = false) {
+    const clean = String(tex || "").trim();
+    if (!clean) return "";
+    if (window.katex && typeof window.katex.renderToString === "function") {
+      try {
+        return window.katex.renderToString(clean, {
+          displayMode,
+          throwOnError: false,
+          strict: false
+        });
+      } catch {
+        // fallback below
+      }
+    }
+    return displayMode
+      ? `<pre><code>${escapeHtml(clean)}</code></pre>`
+      : `<code>${escapeHtml(clean)}</code>`;
+  }
+
   /**
-   * 轻量、安全的 Markdown 渲染器（无第三方依赖，防 XSS）
+   * 轻量、安全的 Markdown + LaTeX 渲染器（防 XSS）
    */
   function renderMarkdown(md) {
     if (!md) return "<p class='hint-text'>暂无正文内容</p>";
 
     const codeBlocks = [];
+    const mathBlocks = [];
     let text = String(md).replace(/\r\n/g, "\n");
 
     text = text.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
       const idx = codeBlocks.length;
       codeBlocks.push(`<pre><code class="lang-${escapeHtml(lang)}">${escapeHtml(code.replace(/\n$/, ""))}</code></pre>`);
       return `\u0000CODEBLOCK_${idx}\u0000`;
+    });
+
+    // 提取块级公式 $$...$$ 或 \[...\]
+    text = text.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g, (_, m1, m2) => {
+      const idx = mathBlocks.length;
+      mathBlocks.push(`<div class="md-math-block">${renderLatex(m1 ?? m2, true)}</div>`);
+      return `\n\u0000MATHBLOCK_${idx}\u0000\n`;
     });
 
     const lines = text.split("\n");
@@ -1163,9 +1203,22 @@
     };
 
     const formatInline = (raw) => {
-      let s = escapeHtml(raw);
-      s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
-      // 图片（支持私有库 gh-img://、https 链接与 data:image）
+      const tokens = [];
+      const stash = (renderedHtml) => {
+        const idx = tokens.length;
+        tokens.push(renderedHtml);
+        return `\u0001TOK_${idx}\u0001`;
+      };
+
+      // 1. 先保护行内代码与行内 LaTeX 公式（防止 * _ 等符号被误解析为斜体）
+      let src = String(raw || "");
+      src = src.replace(/`([^`]+)`/g, (_, code) => stash(`<code>${escapeHtml(code)}</code>`));
+      src = src.replace(/\\\((.+?)\\\)|\$(?!\s)([^$\n]+?)(?<!\s)\$/g, (_, m1, m2) => {
+        return stash(renderLatex(m1 ?? m2, false));
+      });
+
+      // 2. 转义其余普通文本并解析图片、链接、加粗、斜体、删除线
+      let s = escapeHtml(src);
       s = s.replace(/!\[([^\]]*)\]\((gh-img:\/\/images\/[A-Za-z0-9._/-]+)\)/g, (_, alt, uri) => {
         const repoPath = uri.slice("gh-img://".length);
         return `<img data-gh-img="${repoPath}" alt="${alt}" class="md-image md-image-loading" loading="lazy">`;
@@ -1177,7 +1230,9 @@
       s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
       s = s.replace(/\*([^*]+)\*/g, "<em>$1</em>");
       s = s.replace(/~~([^~]+)~~/g, "<del>$1</del>");
-      return s;
+
+      // 3. 还原行内代码与公式
+      return s.replace(/\u0001TOK_(\d+)\u0001/g, (_, i) => tokens[Number(i)] || "");
     };
 
     const parseTableRow = (line) => {
@@ -1196,6 +1251,14 @@
         closeListsTo(0);
         closeQuote();
         html.push(codeBlocks[Number(cbMatch[1])]);
+        continue;
+      }
+
+      const mbMatch = trimmed.match(/^\u0000MATHBLOCK_(\d+)\u0000$/);
+      if (mbMatch) {
+        closeListsTo(0);
+        closeQuote();
+        html.push(mathBlocks[Number(mbMatch[1])]);
         continue;
       }
 
@@ -2082,7 +2145,7 @@
       const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
         acceptNode(node) {
           if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
-          if (node.parentElement?.closest("mark.md-annotation, .md-html-embed")) {
+          if (node.parentElement?.closest("mark.md-annotation, .md-html-embed, .katex")) {
             return NodeFilter.FILTER_REJECT;
           }
           return NodeFilter.FILTER_ACCEPT;
@@ -2993,4 +3056,10 @@
   bindEvents();
   renderAll();
   bootstrapAuth();
+  window.addEventListener("load", () => {
+    if (window.katex) {
+      renderEssays();
+      refreshActiveCardAnnotationsView();
+    }
+  });
 })();
