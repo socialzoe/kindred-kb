@@ -459,6 +459,8 @@
   }
 
   const imageBlobUrlCache = new Map();
+  const htmlEmbedCache = new Map(); // key -> { htmlText, blobUrl }
+  let activeHtmlPreview = null;
 
   function arrayBufferToBase64(buffer) {
     const bytes = new Uint8Array(buffer);
@@ -673,15 +675,160 @@
 
     textarea.addEventListener("drop", (e) => {
       textarea.classList.remove("drag-over");
-      const files = e.dataTransfer?.files;
-      if (files && files.length) {
-        const hasImg = Array.from(files).some(f => f.type && f.type.startsWith("image/"));
-        if (hasImg) {
-          e.preventDefault();
-          handleImageFilesForTextarea(files, textarea);
-        }
+      const files = Array.from(e.dataTransfer?.files || []);
+      if (!files.length) return;
+      const imgFiles = files.filter(f => f.type && f.type.startsWith("image/"));
+      const htmlFiles = files.filter(f => /\.html?$/i.test(f.name || "") || f.type === "text/html");
+      if (imgFiles.length || htmlFiles.length) {
+        e.preventDefault();
+        if (imgFiles.length) handleImageFilesForTextarea(imgFiles, textarea);
+        if (htmlFiles.length) handleHtmlFilesForTextarea(htmlFiles, textarea);
       }
     });
+  }
+
+  async function uploadHtmlFile(file) {
+    const htmlText = await file.text();
+    const base64 = utf8ToBase64(htmlText);
+
+    if (!state.ghConfig) {
+      const dataUri = `data:text/html;base64,${base64}`;
+      const blobUrl = URL.createObjectURL(new Blob([htmlText], { type: "text/html;charset=utf-8" }));
+      htmlEmbedCache.set(dataUri, { htmlText, blobUrl });
+      return dataUri;
+    }
+
+    const cfg = state.ghConfig;
+    const filename = `embed-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.html`;
+    const repoPath = `embeds/${filename}`;
+    const encodedPath = repoPath.split("/").map(encodeURIComponent).join("/");
+    const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodedPath}`;
+
+    const res = await fetch(url, {
+      method: "PUT",
+      headers: {
+        ...getGhHeaders(cfg.token),
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        message: `chore(kindred): upload html embed ${filename}`,
+        content: base64,
+        branch: cfg.branch
+      })
+    });
+
+    if (!res.ok) {
+      throw new Error(`HTML 文件上传失败（HTTP ${res.status}）`);
+    }
+
+    const uri = `gh-html://${repoPath}`;
+    const blobUrl = URL.createObjectURL(new Blob([htmlText], { type: "text/html;charset=utf-8" }));
+    htmlEmbedCache.set(uri, { htmlText, blobUrl });
+    return uri;
+  }
+
+  async function handleHtmlFilesForTextarea(files, textarea) {
+    const htmlFiles = Array.from(files || []).filter(f => /\.html?$/i.test(f.name || "") || f.type === "text/html");
+    if (!htmlFiles.length) return;
+
+    showToast(`正在上传 ${htmlFiles.length} 个 HTML 文件...`);
+    let successCount = 0;
+
+    for (const file of htmlFiles) {
+      try {
+        const uri = await uploadHtmlFile(file);
+        const label = (file.name || "嵌入页面.html").replace(/[\[\]]/g, "");
+        const needLeadingNewline = textarea.value && !textarea.value.endsWith("\n") && (textarea.selectionStart === textarea.value.length);
+        insertTextAtCursor(textarea, `${needLeadingNewline ? "\n" : ""}@[${label}](${uri})\n`);
+        successCount++;
+      } catch (err) {
+        showToast(err.message || "HTML 上传失败");
+      }
+    }
+
+    if (successCount > 0) {
+      showToast(state.ghConfig ? `已上传 ${successCount} 个 HTML 文件至云端` : `已嵌入 ${successCount} 个 HTML 文件`);
+    }
+  }
+
+  async function loadHtmlEmbedSource(src) {
+    if (htmlEmbedCache.has(src)) {
+      return htmlEmbedCache.get(src);
+    }
+
+    if (src.startsWith("data:text/html;base64,")) {
+      const htmlText = base64ToUtf8(src.slice("data:text/html;base64,".length));
+      const blobUrl = URL.createObjectURL(new Blob([htmlText], { type: "text/html;charset=utf-8" }));
+      const entry = { htmlText, blobUrl };
+      htmlEmbedCache.set(src, entry);
+      return entry;
+    }
+
+    if (src.startsWith("gh-html://")) {
+      if (!state.ghConfig) {
+        throw new Error("未连接 GitHub 仓库，无法加载云端 HTML");
+      }
+      const cfg = state.ghConfig;
+      const repoPath = src.slice("gh-html://".length);
+      const encodedPath = repoPath.split("/").map(encodeURIComponent).join("/");
+      const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodedPath}?ref=${encodeURIComponent(cfg.branch)}`;
+      const res = await fetch(url, {
+        method: "GET",
+        headers: {
+          "Accept": "application/vnd.github.raw+json",
+          "Authorization": `Bearer ${cfg.token}`,
+          "X-GitHub-Api-Version": "2022-11-28"
+        }
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const htmlText = await res.text();
+      const blobUrl = URL.createObjectURL(new Blob([htmlText], { type: "text/html;charset=utf-8" }));
+      const entry = { htmlText, blobUrl };
+      htmlEmbedCache.set(src, entry);
+      return entry;
+    }
+
+    throw new Error("不支持的 HTML 来源");
+  }
+
+  function hydrateGitHubEmbeds(container) {
+    if (!container) return;
+    const embeds = container.querySelectorAll(".md-html-embed[data-html-src]");
+    if (!embeds.length) return;
+
+    embeds.forEach(async (embedEl) => {
+      const src = embedEl.getAttribute("data-html-src");
+      const title = embedEl.getAttribute("data-html-title") || "嵌入页面.html";
+      const statusEl = embedEl.querySelector(".md-html-status");
+      if (!src || !statusEl) return;
+
+      try {
+        const entry = await loadHtmlEmbedSource(src);
+        const iframe = document.createElement("iframe");
+        iframe.className = "md-html-frame";
+        iframe.setAttribute("sandbox", "allow-scripts allow-forms allow-popups allow-modals allow-downloads");
+        iframe.title = title;
+        iframe.srcdoc = entry.htmlText;
+        statusEl.replaceWith(iframe);
+      } catch (err) {
+        console.error("Load HTML embed failed:", src, err);
+        statusEl.textContent = err.message || "HTML 页面加载失败";
+        statusEl.style.color = "var(--danger)";
+      }
+    });
+  }
+
+  function openHtmlPreviewModal(title, entry) {
+    activeHtmlPreview = entry;
+    els.htmlPreviewTitle.textContent = title || "嵌入页面";
+    els.htmlPreviewFrame.srcdoc = entry.htmlText;
+    els.htmlPreviewModal.classList.remove("hidden");
+  }
+
+  function closeHtmlPreviewModal() {
+    els.htmlPreviewModal.classList.add("hidden");
+    els.htmlPreviewFrame.srcdoc = "";
+    activeHtmlPreview = null;
   }
 
   // ==================== 解锁屏控制 ====================
@@ -812,6 +959,7 @@
     return String(md || "")
       .replace(/```[\s\S]*?```/g, " ")
       .replace(/`([^`]+)`/g, "$1")
+      .replace(/@\[[^\]]*\]\([^)]*\)/g, " [HTML页面] ")
       .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
       .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
       .replace(/[#>*_\-~]/g, " ")
@@ -880,6 +1028,28 @@
       if (!trimmed) {
         closeLists();
         closeQuote();
+        continue;
+      }
+
+      // 嵌入 HTML 块：@[文件名.html](gh-html://embeds/... 或 data:text/html;base64,...)
+      const htmlEmbedMatch = trimmed.match(/^@\[([^\]]*)\]\((gh-html:\/\/embeds\/[A-Za-z0-9._/-]+|data:text\/html;base64,[A-Za-z0-9+/=]+)\)$/);
+      if (htmlEmbedMatch) {
+        closeLists();
+        closeQuote();
+        const title = escapeHtml(htmlEmbedMatch[1] || "嵌入页面.html");
+        const src = escapeHtml(htmlEmbedMatch[2]);
+        html.push(`
+          <div class="md-html-embed" data-html-src="${src}" data-html-title="${title}">
+            <div class="md-html-bar">
+              <span class="md-html-name">📄 ${title}</span>
+              <div class="md-html-actions">
+                <button type="button" class="md-html-btn" data-html-action="fullscreen">全屏查看</button>
+                <button type="button" class="md-html-btn" data-html-action="newtab">新窗口 ↗</button>
+              </div>
+            </div>
+            <div class="md-html-status">正在加载嵌入的 HTML 页面...</div>
+          </div>
+        `);
         continue;
       }
 
@@ -1112,11 +1282,17 @@
     cardInputTags: document.getElementById("card-input-tags"),
     cardInputContent: document.getElementById("card-input-content"),
     cardImageInput: document.getElementById("card-image-input"),
+    cardHtmlInput: document.getElementById("card-html-input"),
     btnCancelCardEdit: document.getElementById("btn-cancel-card-edit"),
 
-    // 图片放大预览
+    // 图片放大预览与 HTML 全屏预览
     imageLightbox: document.getElementById("image-lightbox"),
     lightboxImg: document.getElementById("lightbox-img"),
+    htmlPreviewModal: document.getElementById("html-preview-modal"),
+    htmlPreviewTitle: document.getElementById("html-preview-title"),
+    htmlPreviewFrame: document.getElementById("html-preview-frame"),
+    btnHtmlPreviewNewtab: document.getElementById("btn-html-preview-newtab"),
+    btnCloseHtmlPreview: document.getElementById("btn-close-html-preview"),
 
     // 随笔编辑弹窗
     essayModal: document.getElementById("essay-modal"),
@@ -1460,6 +1636,7 @@
       `;
     }).join("");
     hydrateGitHubImages(els.essaysTimeline);
+    hydrateGitHubEmbeds(els.essaysTimeline);
   }
 
   function renderAll() {
@@ -1532,6 +1709,7 @@
       }
       els.cardReadContent.innerHTML = renderMarkdown(card.content);
       hydrateGitHubImages(els.cardReadContent);
+      hydrateGitHubEmbeds(els.cardReadContent);
     }
 
     els.cardModal.classList.remove("hidden");
@@ -2119,9 +2297,13 @@
       }
     });
 
-    // 图片上传（按钮 + 粘贴 + 拖拽）与放大预览
+    // 图片 & HTML 上传（按钮 + 粘贴 + 拖拽）与放大预览
     els.cardImageInput.addEventListener("change", async (e) => {
       await handleImageFilesForTextarea(e.target.files, els.cardInputContent);
+      e.target.value = "";
+    });
+    els.cardHtmlInput.addEventListener("change", async (e) => {
+      await handleHtmlFilesForTextarea(e.target.files, els.cardInputContent);
       e.target.value = "";
     });
     els.essayImageInput.addEventListener("change", async (e) => {
@@ -2132,18 +2314,47 @@
     bindTextareaImageDropAndPaste(els.essayContentInput);
     bindTextareaImageDropAndPaste(els.editEssayContent);
 
-    document.addEventListener("click", (e) => {
+    document.addEventListener("click", async (e) => {
       const img = e.target.closest("img.md-image");
       if (img && !img.classList.contains("md-image-loading") && img.src) {
         els.lightboxImg.src = img.src;
         els.lightboxImg.alt = img.alt || "图片预览";
         els.imageLightbox.classList.remove("hidden");
+        return;
+      }
+
+      const htmlBtn = e.target.closest("button[data-html-action]");
+      if (htmlBtn) {
+        const embedEl = htmlBtn.closest(".md-html-embed");
+        const src = embedEl?.getAttribute("data-html-src");
+        const title = embedEl?.getAttribute("data-html-title") || "嵌入页面.html";
+        if (!src) return;
+        try {
+          const entry = await loadHtmlEmbedSource(src);
+          if (htmlBtn.dataset.htmlAction === "fullscreen") {
+            openHtmlPreviewModal(title, entry);
+          } else if (htmlBtn.dataset.htmlAction === "newtab") {
+            window.open(entry.blobUrl, "_blank", "noopener,noreferrer");
+          }
+        } catch (err) {
+          showToast(err.message || "无法打开嵌入的 HTML 页面");
+        }
       }
     });
 
     els.imageLightbox.addEventListener("click", () => {
       els.imageLightbox.classList.add("hidden");
       els.lightboxImg.src = "";
+    });
+
+    els.btnCloseHtmlPreview.addEventListener("click", closeHtmlPreviewModal);
+    els.htmlPreviewModal.addEventListener("click", (e) => {
+      if (e.target === els.htmlPreviewModal) closeHtmlPreviewModal();
+    });
+    els.btnHtmlPreviewNewtab.addEventListener("click", () => {
+      if (activeHtmlPreview?.blobUrl) {
+        window.open(activeHtmlPreview.blobUrl, "_blank", "noopener,noreferrer");
+      }
     });
 
     // 全局快捷键
@@ -2155,6 +2366,10 @@
         e.preventDefault();
         els.globalSearch.focus();
       } else if (e.key === "Escape") {
+        if (!els.htmlPreviewModal.classList.contains("hidden")) {
+          closeHtmlPreviewModal();
+          return;
+        }
         if (!els.imageLightbox.classList.contains("hidden")) {
           els.imageLightbox.classList.add("hidden");
           els.lightboxImg.src = "";
