@@ -1,0 +1,1766 @@
+(() => {
+  "use strict";
+
+  const STORAGE_KEY = "kindred_kb_data_v1";
+  const THEME_KEY = "kindred_kb_theme_v2";
+  const VIEW_MODE_KEY = "kindred_kb_view_mode_v1";
+  const GH_CONFIG_KEY = "kindred_kb_gh_config_v1";
+  const GH_SHA_KEY = "kindred_kb_gh_sha_v1";
+  const IS_LOCAL_HOST =
+    location.protocol === "file:" ||
+    location.hostname === "localhost" ||
+    location.hostname === "127.0.0.1";
+
+  const MOOD_RUNE = {
+    "灵感": "ᛇ",
+    "思考": "ᛟ",
+    "复盘": "ᚦ",
+    "日常": "ᛒ"
+  };
+
+  // 萨米密文板三色体系（红-族群 / 蓝-自然 / 绿-灵魂）
+  const GROUP_CONFIG = {
+    red: {
+      key: "red",
+      label: "族群 · 猎手",
+      rune: "ᚦ"
+    },
+    blue: {
+      key: "blue",
+      label: "自然 · 冰原",
+      rune: "ᛟ"
+    },
+    green: {
+      key: "green",
+      label: "灵魂 · 视相",
+      rune: "ᛇ"
+    }
+  };
+
+  const CATEGORY_GROUP_MAP = {
+    "项目复盘": "red",
+    "踩坑指南": "red",
+    "复盘": "red",
+    "实战": "red",
+    "技术沉淀": "blue",
+    "架构设计": "blue",
+    "前端": "blue",
+    "后端": "blue",
+    "工程": "blue",
+    "使用指南": "green",
+    "工具效率": "green",
+    "读书笔记": "green",
+    "方法论": "green"
+  };
+
+  function getCategoryGroup(category) {
+    const name = (category || "未分类").trim();
+    if (CATEGORY_GROUP_MAP[name]) {
+      return GROUP_CONFIG[CATEGORY_GROUP_MAP[name]];
+    }
+    const keys = ["red", "blue", "green"];
+    let hash = 0;
+    for (let i = 0; i < name.length; i++) {
+      hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+    }
+    return GROUP_CONFIG[keys[hash % keys.length]];
+  }
+
+  // ==================== 状态管理 ====================
+  const state = {
+    view: "knowledge", // 'knowledge' | 'essays'
+    viewMode: localStorage.getItem(VIEW_MODE_KEY) === "grid" ? "grid" : "stack",
+    expandedCategory: null, // 堆叠模式下展开的分类名
+    search: "",
+    selectedCategory: "全部",
+    onlyPinned: false,
+    sortBy: "updated",
+    selectedMood: "全部",
+    composerMood: "灵感",
+    activeCardId: null,
+    isEditingCard: false,
+    editingEssayId: null,
+    promotingEssayId: null,
+    ghConfig: loadGhConfig(),
+    remoteSha: localStorage.getItem(GH_SHA_KEY) || null,
+    syncState: "local", // 'local' | 'syncing' | 'synced' | 'error'
+    lastSyncedAt: null,
+    syncInFlight: false,
+    pendingPush: false,
+    data: loadData()
+  };
+
+  function normalizeData(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const deleted = src.deletedIds && typeof src.deletedIds === "object" ? src.deletedIds : {};
+    return {
+      cards: Array.isArray(src.cards) ? src.cards : [],
+      essays: Array.isArray(src.essays) ? src.essays : [],
+      deletedIds: {
+        cards: Array.isArray(deleted.cards) ? deleted.cards.slice(-200) : [],
+        essays: Array.isArray(deleted.essays) ? deleted.essays.slice(-200) : []
+      }
+    };
+  }
+
+  function cloneDefaultData() {
+    return normalizeData(JSON.parse(JSON.stringify(window.KINDRED_DEFAULT_DATA || { cards: [], essays: [] })));
+  }
+
+  function loadGhConfig() {
+    try {
+      const raw = localStorage.getItem(GH_CONFIG_KEY);
+      if (!raw) return null;
+      const cfg = JSON.parse(raw);
+      if (cfg && cfg.owner && cfg.repo && cfg.token) {
+        return {
+          owner: String(cfg.owner).trim(),
+          repo: String(cfg.repo).trim(),
+          branch: String(cfg.branch || "main").trim(),
+          path: String(cfg.path || "kindred-data.json").trim().replace(/^\/+/, ""),
+          token: String(cfg.token).trim()
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveGhConfig(cfg) {
+    state.ghConfig = cfg;
+    if (cfg) {
+      localStorage.setItem(GH_CONFIG_KEY, JSON.stringify(cfg));
+    } else {
+      localStorage.removeItem(GH_CONFIG_KEY);
+    }
+  }
+
+  function setRemoteSha(sha) {
+    state.remoteSha = sha || null;
+    if (sha) {
+      localStorage.setItem(GH_SHA_KEY, sha);
+    } else {
+      localStorage.removeItem(GH_SHA_KEY);
+    }
+  }
+
+  function loadData() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        const defaults = cloneDefaultData();
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(defaults));
+        return defaults;
+      }
+      return normalizeData(JSON.parse(raw));
+    } catch (err) {
+      console.error("Failed to load local data:", err);
+      return cloneDefaultData();
+    }
+  }
+
+  function saveLocalCache() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
+    } catch (err) {
+      showToast("保存失败：浏览器本地存储空间可能已满");
+    }
+  }
+
+  function saveData() {
+    saveLocalCache();
+    if (state.ghConfig) {
+      scheduleGitHubPush();
+    }
+  }
+
+  // ==================== GitHub 私有仓库同步引擎 ====================
+  function utf8ToBase64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let binary = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function base64ToUtf8(b64) {
+    const clean = String(b64 || "").replace(/\s+/g, "");
+    const binary = atob(clean);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder("utf-8").decode(bytes);
+  }
+
+  function getGhHeaders(token) {
+    return {
+      "Accept": "application/vnd.github+json",
+      "Authorization": `Bearer ${token}`,
+      "X-GitHub-Api-Version": "2022-11-28"
+    };
+  }
+
+  function buildGhContentsUrl(cfg, withRef = false) {
+    const encodedPath = cfg.path.split("/").map(encodeURIComponent).join("/");
+    const base = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodedPath}`;
+    return withRef ? `${base}?ref=${encodeURIComponent(cfg.branch)}` : base;
+  }
+
+  function updateSyncUi(status, textOverride = null) {
+    state.syncState = status;
+    if (!els.btnSyncStatus) return;
+
+    els.btnSyncStatus.classList.remove("synced", "syncing", "error", "local");
+    els.btnSyncStatus.classList.add(status);
+
+    const labelMap = {
+      local: "本地模式",
+      syncing: "同步中...",
+      synced: "已同步",
+      error: "同步失败"
+    };
+    els.syncText.textContent = textOverride || labelMap[status] || "本地模式";
+
+    // 更新数据弹窗内的同步概览
+    if (state.ghConfig) {
+      els.syncSummaryBadge.textContent = status === "synced" ? "已连接" : (status === "syncing" ? "同步中" : "连接异常");
+      const timePart = state.lastSyncedAt ? ` · 上次同步 ${formatDate(state.lastSyncedAt, true)}` : "";
+      els.syncSummaryMeta.textContent = `${state.ghConfig.owner}/${state.ghConfig.repo} (${state.ghConfig.branch}) / ${state.ghConfig.path}${timePart}`;
+      els.btnPullNow.disabled = false;
+      els.btnPushNow.disabled = false;
+      els.btnLockLogout.classList.remove("hidden");
+    } else {
+      els.syncSummaryBadge.textContent = "未连接";
+      els.syncSummaryMeta.textContent = "尚未配置 GitHub 私有仓库，当前数据仅保存在此浏览器。";
+      els.btnPullNow.disabled = true;
+      els.btnPushNow.disabled = true;
+      els.btnLockLogout.classList.add("hidden");
+    }
+  }
+
+  function mergeCollections(remoteItems, localItems, deletedSet) {
+    const map = new Map();
+    const put = (item) => {
+      if (!item || !item.id || deletedSet.has(item.id)) return;
+      const existing = map.get(item.id);
+      if (!existing) {
+        map.set(item.id, item);
+        return;
+      }
+      const tNew = new Date(item.updatedAt || item.createdAt || 0).getTime();
+      const tOld = new Date(existing.updatedAt || existing.createdAt || 0).getTime();
+      if (tNew >= tOld) map.set(item.id, item);
+    };
+    (remoteItems || []).forEach(put);
+    (localItems || []).forEach(put);
+    return Array.from(map.values());
+  }
+
+  function mergeDatasets(remoteRaw, localRaw) {
+    const remote = normalizeData(remoteRaw);
+    const local = normalizeData(localRaw);
+    const deletedCards = new Set([...remote.deletedIds.cards, ...local.deletedIds.cards]);
+    const deletedEssays = new Set([...remote.deletedIds.essays, ...local.deletedIds.essays]);
+
+    return {
+      cards: mergeCollections(remote.cards, local.cards, deletedCards),
+      essays: mergeCollections(remote.essays, local.essays, deletedEssays),
+      deletedIds: {
+        cards: Array.from(deletedCards).slice(-200),
+        essays: Array.from(deletedEssays).slice(-200)
+      }
+    };
+  }
+
+  async function fetchRemoteFile(cfg) {
+    const res = await fetch(buildGhContentsUrl(cfg, true), {
+      method: "GET",
+      headers: getGhHeaders(cfg.token),
+      cache: "no-store"
+    });
+
+    if (res.status === 200) {
+      const json = await res.json();
+      const contentStr = base64ToUtf8(json.content || "");
+      const parsed = normalizeData(JSON.parse(contentStr));
+      return { exists: true, sha: json.sha, data: parsed };
+    }
+
+    if (res.status === 404) {
+      // 检查是仓库不存在/无权限，还是数据文件尚未创建
+      const repoRes = await fetch(
+        `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}`,
+        { method: "GET", headers: getGhHeaders(cfg.token), cache: "no-store" }
+      );
+      if (repoRes.status === 200) {
+        return { exists: false, sha: null, data: null };
+      }
+      if (repoRes.status === 401 || repoRes.status === 403) {
+        throw Object.assign(new Error("Token 无效或缺少该私有仓库的读取权限"), { authError: true });
+      }
+      throw new Error(`未找到仓库 ${cfg.owner}/${cfg.repo}，请核对用户名、仓库名与 Token 权限`);
+    }
+
+    if (res.status === 401 || res.status === 403) {
+      throw Object.assign(new Error("GitHub Token 校验失败或已过期，请重新填写"), { authError: true });
+    }
+    throw new Error(`拉取云端档案失败（HTTP ${res.status}）`);
+  }
+
+  async function putRemoteFile(cfg, dataObj, sha) {
+    const body = {
+      message: `chore(kindred): sync ${formatDate(new Date().toISOString(), true)}`,
+      content: utf8ToBase64(JSON.stringify(dataObj, null, 2)),
+      branch: cfg.branch
+    };
+    if (sha) body.sha = sha;
+
+    return fetch(buildGhContentsUrl(cfg, false), {
+      method: "PUT",
+      headers: {
+        ...getGhHeaders(cfg.token),
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(body)
+    });
+  }
+
+  async function pullFromGitHub(cfg = state.ghConfig, { silent = false } = {}) {
+    if (!cfg) return;
+    updateSyncUi("syncing", "拉取中...");
+    try {
+      const remote = await fetchRemoteFile(cfg);
+      if (remote.exists) {
+        state.data = remote.data;
+        setRemoteSha(remote.sha);
+        saveLocalCache();
+        renderAll();
+      } else {
+        // 首次连接空仓库：把当前默认/本地数据推送为初始云端档案
+        const createRes = await putRemoteFile(cfg, state.data, null);
+        if (!createRes.ok) {
+          throw new Error(`初始化云端文件失败（HTTP ${createRes.status}），请确认 Token 具备 Contents 写权限`);
+        }
+        const created = await createRes.json();
+        setRemoteSha(created.content?.sha || null);
+      }
+      state.lastSyncedAt = new Date().toISOString();
+      updateSyncUi("synced");
+      if (!silent) showToast("已与 GitHub 云端同步最新密文");
+      return true;
+    } catch (err) {
+      updateSyncUi("error");
+      if (!silent) showToast(err.message || "云端拉取失败");
+      throw err;
+    }
+  }
+
+  function scheduleGitHubPush() {
+    if (!state.ghConfig) return;
+    if (state.syncInFlight) {
+      state.pendingPush = true;
+      return;
+    }
+    pushToGitHub();
+  }
+
+  async function pushToGitHub(manual = false) {
+    const cfg = state.ghConfig;
+    if (!cfg) return;
+
+    state.syncInFlight = true;
+    state.pendingPush = false;
+    updateSyncUi("syncing", "同步中...");
+
+    try {
+      let res = await putRemoteFile(cfg, state.data, state.remoteSha);
+
+      // 409/422 表示其他设备已更新过文件，自动拉取并合并后重试一次
+      if (res.status === 409 || res.status === 422) {
+        const latest = await fetchRemoteFile(cfg);
+        if (latest.exists) {
+          state.data = mergeDatasets(latest.data, state.data);
+          setRemoteSha(latest.sha);
+          saveLocalCache();
+          renderAll();
+          res = await putRemoteFile(cfg, state.data, state.remoteSha);
+          if (res.ok) {
+            const mergedJson = await res.json();
+            setRemoteSha(mergedJson.content?.sha || state.remoteSha);
+            state.lastSyncedAt = new Date().toISOString();
+            updateSyncUi("synced");
+            showToast("检测到其他设备更新，已自动合并并同步");
+            return;
+          }
+        }
+      }
+
+      if (res.status === 401 || res.status === 403) {
+        throw new Error("Token 权限不足或已过期，请在档案管理中重新配置");
+      }
+      if (!res.ok) {
+        throw new Error(`云端保存失败（HTTP ${res.status}）`);
+      }
+
+      const json = await res.json();
+      setRemoteSha(json.content?.sha || state.remoteSha);
+      state.lastSyncedAt = new Date().toISOString();
+      updateSyncUi("synced");
+      if (manual) showToast("已推送最新档案至 GitHub");
+    } catch (err) {
+      console.error("GitHub push failed:", err);
+      updateSyncUi("error");
+      showToast(err.message || "云端同步失败，改动已暂存在本机");
+    } finally {
+      state.syncInFlight = false;
+      if (state.pendingPush) {
+        state.pendingPush = false;
+        pushToGitHub();
+      }
+    }
+  }
+
+  // ==================== 解锁屏控制 ====================
+  function showAuthStatus(msg, isError = false) {
+    if (!msg) {
+      els.authStatus.classList.add("hidden");
+      return;
+    }
+    els.authStatus.textContent = msg;
+    els.authStatus.classList.toggle("error", isError);
+    els.authStatus.classList.remove("hidden");
+  }
+
+  function openAuthGate(prefillFromConfig = true) {
+    if (prefillFromConfig && state.ghConfig) {
+      els.ghOwner.value = state.ghConfig.owner;
+      els.ghRepo.value = state.ghConfig.repo;
+      els.ghBranch.value = state.ghConfig.branch;
+      els.ghPath.value = state.ghConfig.path;
+      els.ghToken.value = state.ghConfig.token;
+    }
+    els.btnLocalOnly.classList.toggle("hidden", !IS_LOCAL_HOST);
+    els.authGate.classList.remove("hidden");
+    els.appShell.classList.add("locked");
+  }
+
+  function unlockApp() {
+    els.authGate.classList.add("hidden");
+    els.appShell.classList.remove("locked");
+  }
+
+  async function bootstrapAuth() {
+    if (state.ghConfig) {
+      openAuthGate(true);
+      showAuthStatus("正在连接 GitHub 私有仓库并校验密文密钥...");
+      els.btnAuthSubmit.disabled = true;
+      try {
+        await pullFromGitHub(state.ghConfig, { silent: true });
+        showAuthStatus("");
+        unlockApp();
+      } catch (err) {
+        if (err.authError) {
+          showAuthStatus(err.message, true);
+        } else if (state.remoteSha) {
+          // 网络暂时离线但本机此前已通过验证：允许先离线查看本机缓存
+          showAuthStatus("");
+          unlockApp();
+          updateSyncUi("error", "离线缓存");
+          showToast("当前网络无法连接 GitHub，已加载本机缓存");
+        } else {
+          showAuthStatus(err.message || "无法连接 GitHub，请检查网络或配置", true);
+        }
+      } finally {
+        els.btnAuthSubmit.disabled = false;
+      }
+    } else {
+      updateSyncUi("local");
+      openAuthGate(false);
+    }
+  }
+
+  // ==================== 工具函数 ====================
+  function generateId(prefix) {
+    return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function parseTags(str) {
+    return String(str || "")
+      .split(/[,，、\s]+/)
+      .map(s => s.replace(/^#/, "").trim())
+      .filter(Boolean)
+      .filter((v, i, arr) => arr.indexOf(v) === i);
+  }
+
+  function formatDate(iso, withTime = false) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    if (!withTime) return `${y}-${m}-${day}`;
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return `${y}-${m}-${day} ${hh}:${mm}`;
+  }
+
+  function stripMarkdown(md) {
+    return String(md || "")
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/[#>*_\-~]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  /**
+   * 轻量、安全的 Markdown 渲染器（无第三方依赖，防 XSS）
+   */
+  function renderMarkdown(md) {
+    if (!md) return "<p class='hint-text'>暂无正文内容</p>";
+
+    const codeBlocks = [];
+    let text = String(md).replace(/\r\n/g, "\n");
+
+    text = text.replace(/```([\w-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+      const idx = codeBlocks.length;
+      codeBlocks.push(`<pre><code class="lang-${escapeHtml(lang)}">${escapeHtml(code.replace(/\n$/, ""))}</code></pre>`);
+      return `\u0000CODEBLOCK_${idx}\u0000`;
+    });
+
+    const lines = text.split("\n");
+    const html = [];
+    let inUl = false;
+    let inOl = false;
+    let inQuote = false;
+
+    const closeLists = () => {
+      if (inUl) { html.push("</ul>"); inUl = false; }
+      if (inOl) { html.push("</ol>"); inOl = false; }
+    };
+    const closeQuote = () => {
+      if (inQuote) { html.push("</blockquote>"); inQuote = false; }
+    };
+
+    const formatInline = (raw) => {
+      let s = escapeHtml(raw);
+      s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+      s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      s = s.replace(/\*([^*]+)\*/g, "<em>$1</em>");
+      s = s.replace(/~~([^~]+)~~/g, "<del>$1</del>");
+      return s;
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const trimmed = lines[i].trim();
+
+      const cbMatch = trimmed.match(/^\u0000CODEBLOCK_(\d+)\u0000$/);
+      if (cbMatch) {
+        closeLists();
+        closeQuote();
+        html.push(codeBlocks[Number(cbMatch[1])]);
+        continue;
+      }
+
+      if (!trimmed) {
+        closeLists();
+        closeQuote();
+        continue;
+      }
+
+      if (/^([-*_]){3,}$/.test(trimmed)) {
+        closeLists();
+        closeQuote();
+        html.push("<hr>");
+        continue;
+      }
+
+      const headingMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
+      if (headingMatch) {
+        closeLists();
+        closeQuote();
+        const level = headingMatch[1].length;
+        html.push(`<h${level}>${formatInline(headingMatch[2])}</h${level}>`);
+        continue;
+      }
+
+      if (trimmed.startsWith("> ")) {
+        closeLists();
+        if (!inQuote) {
+          html.push("<blockquote>");
+          inQuote = true;
+        }
+        html.push(`<p>${formatInline(trimmed.slice(2))}</p>`);
+        continue;
+      } else {
+        closeQuote();
+      }
+
+      const ulMatch = trimmed.match(/^[-*+]\s+(.*)$/);
+      if (ulMatch) {
+        if (inOl) { html.push("</ol>"); inOl = false; }
+        if (!inUl) { html.push("<ul>"); inUl = true; }
+        html.push(`<li>${formatInline(ulMatch[1])}</li>`);
+        continue;
+      }
+
+      const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
+      if (olMatch) {
+        if (inUl) { html.push("</ul>"); inUl = false; }
+        if (!inOl) { html.push("<ol>"); inOl = true; }
+        html.push(`<li>${formatInline(olMatch[1])}</li>`);
+        continue;
+      }
+
+      closeLists();
+      html.push(`<p>${formatInline(trimmed)}</p>`);
+    }
+
+    closeLists();
+    closeQuote();
+    return html.join("\n");
+  }
+
+  function showToast(message) {
+    const container = document.getElementById("toast-container");
+    const toast = document.createElement("div");
+    toast.className = "toast";
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => {
+      toast.style.opacity = "0";
+      toast.style.transform = "translateY(6px)";
+      toast.style.transition = "0.2s ease";
+      setTimeout(() => toast.remove(), 220);
+    }, 2400);
+  }
+
+  // ==================== 极北风雪粒子画布 ====================
+  function initSnowCanvas() {
+    const canvas = document.getElementById("snow-canvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let width = 0;
+    let height = 0;
+    let particles = [];
+
+    function resize() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const count = reduceMotion ? 24 : Math.min(58, Math.max(28, Math.floor((width * height) / 26000)));
+      particles = Array.from({ length: count }, () => ({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: 0.9 + Math.random() * 1.9,
+        vy: 0.25 + Math.random() * 0.65,
+        vx: -0.18 + Math.random() * 0.42,
+        phase: Math.random() * Math.PI * 2,
+        alpha: 0.16 + Math.random() * 0.36
+      }));
+    }
+
+    function drawFrame(t) {
+      ctx.clearRect(0, 0, width, height);
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+      const rgb = isDark ? "205, 232, 248" : "76, 118, 146";
+
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        if (!reduceMotion) {
+          p.y += p.vy;
+          p.x += p.vx + Math.sin(t * 0.0007 + p.phase) * 0.22;
+          if (p.y > height + 6) {
+            p.y = -6;
+            p.x = Math.random() * width;
+          }
+          if (p.x > width + 6) p.x = -6;
+          if (p.x < -6) p.x = width + 6;
+        }
+
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${rgb}, ${p.alpha})`;
+        ctx.fill();
+      }
+
+      if (!reduceMotion) {
+        requestAnimationFrame(drawFrame);
+      }
+    }
+
+    resize();
+    window.addEventListener("resize", resize);
+    requestAnimationFrame(drawFrame);
+  }
+
+  // ==================== DOM 引用 ====================
+  const els = {
+    // 解锁屏与同步
+    authGate: document.getElementById("auth-gate"),
+    appShell: document.getElementById("app-shell"),
+    authForm: document.getElementById("auth-form"),
+    authStatus: document.getElementById("auth-status"),
+    ghOwner: document.getElementById("gh-owner"),
+    ghRepo: document.getElementById("gh-repo"),
+    ghBranch: document.getElementById("gh-branch"),
+    ghPath: document.getElementById("gh-path"),
+    ghToken: document.getElementById("gh-token"),
+    btnAuthSubmit: document.getElementById("btn-auth-submit"),
+    btnLocalOnly: document.getElementById("btn-local-only"),
+    btnSyncStatus: document.getElementById("btn-sync-status"),
+    syncDot: document.getElementById("sync-dot"),
+    syncText: document.getElementById("sync-text"),
+    syncSummaryBadge: document.getElementById("sync-summary-badge"),
+    syncSummaryMeta: document.getElementById("sync-summary-meta"),
+    btnPullNow: document.getElementById("btn-pull-now"),
+    btnPushNow: document.getElementById("btn-push-now"),
+    btnOpenSyncConfig: document.getElementById("btn-open-sync-config"),
+    btnLockLogout: document.getElementById("btn-lock-logout"),
+
+    tabKnowledge: document.getElementById("tab-knowledge"),
+    tabEssays: document.getElementById("tab-essays"),
+    countKnowledge: document.getElementById("count-knowledge"),
+    countEssays: document.getElementById("count-essays"),
+    viewKnowledge: document.getElementById("view-knowledge"),
+    viewEssays: document.getElementById("view-essays"),
+    globalSearch: document.getElementById("global-search"),
+    btnTheme: document.getElementById("btn-theme"),
+    btnDataModal: document.getElementById("btn-data-modal"),
+
+    // 知识区
+    btnModeStack: document.getElementById("btn-mode-stack"),
+    btnModeGrid: document.getElementById("btn-mode-grid"),
+    btnNewCard: document.getElementById("btn-new-card"),
+    btnEmptyNewCard: document.getElementById("btn-empty-new-card"),
+    categoryPills: document.getElementById("category-pills"),
+    filterPinned: document.getElementById("filter-pinned"),
+    sortCards: document.getElementById("sort-cards"),
+    stackBreadcrumb: document.getElementById("stack-breadcrumb"),
+    btnBackToStacks: document.getElementById("btn-back-to-stacks"),
+    breadcrumbCurrent: document.getElementById("breadcrumb-current"),
+    btnNewCardInCat: document.getElementById("btn-new-card-in-cat"),
+    stacksGrid: document.getElementById("stacks-grid"),
+    cardsGrid: document.getElementById("cards-grid"),
+    cardsEmpty: document.getElementById("cards-empty"),
+
+    // 随笔区
+    essayTitleInput: document.getElementById("essay-title-input"),
+    essayContentInput: document.getElementById("essay-content-input"),
+    essayTagsInput: document.getElementById("essay-tags-input"),
+    moodSelector: document.getElementById("mood-selector"),
+    btnPublishEssay: document.getElementById("btn-publish-essay"),
+    essayMoodFilters: document.getElementById("essay-mood-filters"),
+    essayStatsText: document.getElementById("essay-stats-text"),
+    essaysTimeline: document.getElementById("essays-timeline"),
+    essaysEmpty: document.getElementById("essays-empty"),
+
+    // 卡片弹窗
+    cardModal: document.getElementById("card-modal"),
+    cardModalPanel: document.querySelector("#card-modal .modal-panel"),
+    cardModalModeBadge: document.getElementById("card-modal-mode-badge"),
+    cardModalTitle: document.getElementById("card-modal-title"),
+    btnToggleCardEdit: document.getElementById("btn-toggle-card-edit"),
+    btnCardPin: document.getElementById("btn-card-pin"),
+    btnCardDelete: document.getElementById("btn-card-delete"),
+    btnCloseCardModal: document.getElementById("btn-close-card-modal"),
+    cardReadView: document.getElementById("card-read-view"),
+    cardReadMeta: document.getElementById("card-read-meta"),
+    cardReadTitle: document.getElementById("card-read-title"),
+    cardReadSummary: document.getElementById("card-read-summary"),
+    cardReadContent: document.getElementById("card-read-content"),
+    cardEditForm: document.getElementById("card-edit-form"),
+    cardInputTitle: document.getElementById("card-input-title"),
+    cardInputCategory: document.getElementById("card-input-category"),
+    cardInputSummary: document.getElementById("card-input-summary"),
+    cardInputTags: document.getElementById("card-input-tags"),
+    cardInputContent: document.getElementById("card-input-content"),
+    btnCancelCardEdit: document.getElementById("btn-cancel-card-edit"),
+
+    // 随笔编辑弹窗
+    essayModal: document.getElementById("essay-modal"),
+    btnCloseEssayModal: document.getElementById("btn-close-essay-modal"),
+    btnCancelEssayEdit: document.getElementById("btn-cancel-essay-edit"),
+    essayEditForm: document.getElementById("essay-edit-form"),
+    editEssayTitle: document.getElementById("edit-essay-title"),
+    editEssayMood: document.getElementById("edit-essay-mood"),
+    editEssayTags: document.getElementById("edit-essay-tags"),
+    editEssayContent: document.getElementById("edit-essay-content"),
+
+    // 数据弹窗
+    dataModal: document.getElementById("data-modal"),
+    btnCloseDataModal: document.getElementById("btn-close-data-modal"),
+    btnExportJson: document.getElementById("btn-export-json"),
+    btnExportMd: document.getElementById("btn-export-md"),
+    inputImportJson: document.getElementById("input-import-json"),
+    btnResetDemo: document.getElementById("btn-reset-demo")
+  };
+
+  // ==================== 主题切换（默认雪昼浅色） ====================
+  function initTheme() {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === "dark") {
+      document.documentElement.setAttribute("data-theme", "dark");
+    } else {
+      document.documentElement.removeAttribute("data-theme");
+    }
+  }
+
+  function toggleTheme() {
+    const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+    if (isDark) {
+      document.documentElement.removeAttribute("data-theme");
+      localStorage.setItem(THEME_KEY, "light");
+      showToast("已切换至雪昼模式");
+    } else {
+      document.documentElement.setAttribute("data-theme", "dark");
+      localStorage.setItem(THEME_KEY, "dark");
+      showToast("已切换至极夜模式");
+    }
+  }
+
+  // ==================== 视图渲染 ====================
+  function updateCounts() {
+    els.countKnowledge.textContent = state.data.cards.length;
+    els.countEssays.textContent = state.data.essays.length;
+  }
+
+  function switchView(view) {
+    state.view = view;
+    els.tabKnowledge.classList.toggle("active", view === "knowledge");
+    els.tabEssays.classList.toggle("active", view === "essays");
+    els.viewKnowledge.classList.toggle("active", view === "knowledge");
+    els.viewEssays.classList.toggle("active", view === "essays");
+  }
+
+  function syncViewModeButtons() {
+    els.btnModeStack.classList.toggle("active", state.viewMode === "stack");
+    els.btnModeGrid.classList.toggle("active", state.viewMode === "grid");
+  }
+
+  function setViewMode(mode) {
+    state.viewMode = mode;
+    localStorage.setItem(VIEW_MODE_KEY, mode);
+    if (mode === "stack" && state.selectedCategory === "全部") {
+      state.expandedCategory = null;
+    }
+    syncViewModeButtons();
+    renderKnowledge();
+  }
+
+  function renderCategories() {
+    const counts = {};
+    state.data.cards.forEach(c => {
+      const cat = c.category || "未分类";
+      counts[cat] = (counts[cat] || 0) + 1;
+    });
+    const categories = ["全部", ...Object.keys(counts)];
+    if (!categories.includes(state.selectedCategory)) {
+      state.selectedCategory = "全部";
+    }
+    if (state.expandedCategory && !counts[state.expandedCategory]) {
+      state.expandedCategory = null;
+    }
+
+    els.categoryPills.innerHTML = categories.map(cat => {
+      const count = cat === "全部" ? state.data.cards.length : counts[cat];
+      const active = state.selectedCategory === cat ? "active" : "";
+      if (cat === "全部") {
+        return `<button class="pill ${active}" data-category="全部">全部 <span class="pill-count">${count}</span></button>`;
+      }
+      const group = getCategoryGroup(cat);
+      return `<button class="pill ${active}" data-category="${escapeHtml(cat)}" data-group="${group.key}"><span class="pill-dot"></span>${escapeHtml(cat)} <span class="pill-count">${count}</span></button>`;
+    }).join("");
+  }
+
+  function sortCardList(list) {
+    return [...list].sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      if (state.sortBy === "title") {
+        return (a.title || "").localeCompare(b.title || "", "zh-CN");
+      }
+      const key = state.sortBy === "created" ? "createdAt" : "updatedAt";
+      return new Date(b[key] || 0) - new Date(a[key] || 0);
+    });
+  }
+
+  function getFilteredCards(overrideCategory = null) {
+    const q = state.search.trim().toLowerCase();
+    const targetCategory = overrideCategory ?? state.selectedCategory;
+
+    const filtered = state.data.cards.filter(card => {
+      const cat = card.category || "未分类";
+      if (targetCategory !== "全部" && cat !== targetCategory) return false;
+      if (state.onlyPinned && !card.pinned) return false;
+      if (!q) return true;
+      const haystack = [
+        card.title,
+        cat,
+        card.summary,
+        card.content,
+        ...(card.tags || [])
+      ].join(" ").toLowerCase();
+      return haystack.includes(q);
+    });
+
+    return sortCardList(filtered);
+  }
+
+  function renderStackDeckView(cards) {
+    // 按分类聚合为密文堆叠
+    const groupsMap = new Map();
+    cards.forEach(card => {
+      const cat = card.category || "未分类";
+      if (!groupsMap.has(cat)) groupsMap.set(cat, []);
+      groupsMap.get(cat).push(card);
+    });
+
+    const stacks = Array.from(groupsMap.entries()).map(([category, items]) => {
+      const sorted = sortCardList(items);
+      const latestTime = Math.max(...sorted.map(c => new Date(c.updatedAt || c.createdAt || 0).getTime()));
+      return { category, items: sorted, latestTime, group: getCategoryGroup(category) };
+    });
+
+    // 堆叠本身按排序选项排列
+    stacks.sort((a, b) => {
+      if (state.sortBy === "title") {
+        return a.category.localeCompare(b.category, "zh-CN");
+      }
+      return b.latestTime - a.latestTime;
+    });
+
+    els.stacksGrid.innerHTML = stacks.map(stack => {
+      const { category, items, group } = stack;
+      const lead = items[0];
+      const leadSummary = lead.summary || stripMarkdown(lead.content).slice(0, 96) || "点击展开查看该分类下的全部密文卡片。";
+      const previewHtml = items.slice(0, 3).map(item => `
+        <li class="stack-preview-item">
+          <span class="stack-preview-dot">${item.pinned ? "✦" : "◈"}</span>
+          <span class="stack-preview-text">${escapeHtml(item.title)}</span>
+        </li>
+      `).join("");
+
+      const layer2 = items.length >= 3 ? `<div class="stack-layer stack-layer-2" aria-hidden="true"></div>` : "";
+      const layer1 = items.length >= 2 ? `<div class="stack-layer stack-layer-1" aria-hidden="true"></div>` : "";
+
+      return `
+        <article class="stack-deck" data-stack-category="${escapeHtml(category)}" data-group="${group.key}" tabindex="0" role="button" aria-label="展开 ${escapeHtml(category)} 堆叠，共 ${items.length} 枚密文">
+          ${layer2}
+          ${layer1}
+          <div class="stack-front">
+            <span class="foldartal-watermark" aria-hidden="true">${group.rune}</span>
+            <div class="stack-head">
+              <span class="group-badge"><span>${group.rune}</span><span>${group.label}</span></span>
+              <span class="stack-count-badge">${items.length} 枚密文</span>
+            </div>
+            <h3 class="stack-cat-title">${escapeHtml(category)}</h3>
+            <p class="stack-lead-summary">${escapeHtml(leadSummary)}</p>
+            <ul class="stack-preview-list">${previewHtml}</ul>
+            <div class="stack-foot">
+              <span>最近刻录 ${formatDate(lead.updatedAt || lead.createdAt)}</span>
+              <span class="stack-open-hint">展开堆叠 →</span>
+            </div>
+          </div>
+        </article>
+      `;
+    }).join("");
+  }
+
+  function renderFlatCards(cards) {
+    els.cardsGrid.innerHTML = cards.map(card => {
+      const cat = card.category || "未分类";
+      const group = getCategoryGroup(cat);
+      const summary = card.summary || stripMarkdown(card.content).slice(0, 110) || "暂无摘要";
+      const tagsHtml = (card.tags || []).slice(0, 3).map(t => `<span class="tag">#${escapeHtml(t)}</span>`).join("");
+      const pinHtml = card.pinned ? `<span class="card-pin-badge">✦ 置顶</span>` : "";
+
+      return `
+        <article class="knowledge-card ${card.pinned ? "pinned" : ""}" data-card-id="${escapeHtml(card.id)}" data-group="${group.key}" tabindex="0">
+          <span class="card-watermark" aria-hidden="true">${group.rune}</span>
+          <div class="card-top">
+            <span class="card-category"><span>${group.rune}</span><span>${escapeHtml(cat)}</span></span>
+            ${pinHtml}
+          </div>
+          <h3 class="card-title">${escapeHtml(card.title)}</h3>
+          <p class="card-summary">${escapeHtml(summary)}</p>
+          <div class="card-footer">
+            <div class="card-tags">${tagsHtml}</div>
+            <span class="card-date">${formatDate(card.updatedAt || card.createdAt)}</span>
+          </div>
+        </article>
+      `;
+    }).join("");
+  }
+
+  function renderKnowledge() {
+    syncViewModeButtons();
+    renderCategories();
+
+    const isSearching = state.search.trim().length > 0;
+    const isStackOverview =
+      state.viewMode === "stack" &&
+      !state.expandedCategory &&
+      state.selectedCategory === "全部" &&
+      !isSearching &&
+      !state.onlyPinned;
+
+    const activeCategory = state.expandedCategory || state.selectedCategory;
+    const cards = getFilteredCards(activeCategory);
+
+    // 引导栏：仅在堆叠模式下展开了特定分类时展示
+    const showBreadcrumb = state.viewMode === "stack" && activeCategory !== "全部";
+    if (showBreadcrumb) {
+      const group = getCategoryGroup(activeCategory);
+      els.stackBreadcrumb.setAttribute("data-group", group.key);
+      els.breadcrumbCurrent.innerHTML = `
+        <span class="breadcrumb-rune">${group.rune}</span>
+        <span class="breadcrumb-title">${escapeHtml(activeCategory)}</span>
+        <span class="breadcrumb-sub">${group.label} · 共 ${cards.length} 枚密文</span>
+      `;
+      els.stackBreadcrumb.classList.remove("hidden");
+    } else {
+      els.stackBreadcrumb.classList.add("hidden");
+    }
+
+    if (cards.length === 0) {
+      els.stacksGrid.classList.add("hidden");
+      els.cardsGrid.classList.add("hidden");
+      els.stacksGrid.innerHTML = "";
+      els.cardsGrid.innerHTML = "";
+      els.cardsEmpty.classList.remove("hidden");
+      return;
+    }
+
+    els.cardsEmpty.classList.add("hidden");
+
+    if (isStackOverview) {
+      els.cardsGrid.classList.add("hidden");
+      els.stacksGrid.classList.remove("hidden");
+      renderStackDeckView(cards);
+    } else {
+      els.stacksGrid.classList.add("hidden");
+      els.cardsGrid.classList.remove("hidden");
+      renderFlatCards(cards);
+    }
+  }
+
+  // ==================== 冰原随笔渲染 ====================
+  function getFilteredEssays() {
+    const q = state.search.trim().toLowerCase();
+    return state.data.essays
+      .filter(essay => {
+        if (state.selectedMood !== "全部" && essay.mood !== state.selectedMood) return false;
+        if (!q) return true;
+        const haystack = [
+          essay.title,
+          essay.content,
+          essay.mood,
+          ...(essay.tags || [])
+        ].join(" ").toLowerCase();
+        return haystack.includes(q);
+      })
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+  }
+
+  function renderEssays() {
+    const essays = getFilteredEssays();
+    els.essayStatsText.textContent = `共观测 ${essays.length} 条手记`;
+
+    if (essays.length === 0) {
+      els.essaysTimeline.innerHTML = "";
+      els.essaysEmpty.classList.remove("hidden");
+      return;
+    }
+
+    els.essaysEmpty.classList.add("hidden");
+    els.essaysTimeline.innerHTML = essays.map(essay => {
+      const rune = MOOD_RUNE[essay.mood] || "ᚲ";
+      const titleHtml = essay.title ? `<h3 class="essay-title">${escapeHtml(essay.title)}</h3>` : "";
+      const tagsHtml = (essay.tags && essay.tags.length)
+        ? `<div class="essay-tags">${essay.tags.map(t => `<span class="tag">#${escapeHtml(t)}</span>`).join("")}</div>`
+        : "";
+      return `
+        <article class="essay-item" data-essay-id="${escapeHtml(essay.id)}">
+          <div class="essay-header">
+            <div class="essay-meta-left">
+              <span class="essay-mood-badge">${rune} ${escapeHtml(essay.mood || "手记")}</span>
+              <time class="essay-time">${formatDate(essay.createdAt, true)}</time>
+            </div>
+            <div class="essay-actions">
+              <button class="essay-action-btn promote" data-action="promote" title="整理并刻录为知识密文板">✦ 刻录为密文</button>
+              <button class="essay-action-btn" data-action="edit">修订</button>
+              <button class="essay-action-btn delete" data-action="delete">移除</button>
+            </div>
+          </div>
+          ${titleHtml}
+          <div class="essay-body markdown-body">${renderMarkdown(essay.content)}</div>
+          ${tagsHtml}
+        </article>
+      `;
+    }).join("");
+  }
+
+  function renderAll() {
+    updateCounts();
+    renderKnowledge();
+    renderEssays();
+  }
+
+  // ==================== 知识密文弹窗逻辑 ====================
+  function openCardModal(cardId, editMode = false, prefill = null) {
+    state.activeCardId = cardId;
+    state.isEditingCard = editMode;
+    state.promotingEssayId = prefill?.fromEssayId || null;
+
+    const card = cardId ? state.data.cards.find(c => c.id === cardId) : null;
+    const catForColor = card ? card.category : (prefill?.category || "项目复盘");
+    const group = getCategoryGroup(catForColor);
+    if (els.cardModalPanel) {
+      els.cardModalPanel.setAttribute("data-group", group.key);
+    }
+
+    if (editMode || !card) {
+      els.cardReadView.classList.add("hidden");
+      els.cardEditForm.classList.remove("hidden");
+      els.btnToggleCardEdit.classList.toggle("hidden", !card);
+      els.btnToggleCardEdit.textContent = "预览";
+      els.btnCardPin.classList.toggle("hidden", !card);
+      els.btnCardDelete.classList.toggle("hidden", !card);
+
+      els.cardModalModeBadge.textContent = card ? "修订密文" : (prefill?.fromEssayId ? "随笔刻录" : "刻录新密文");
+      els.cardModalTitle.textContent = card ? "修订知识密文" : "刻录新密文板";
+
+      els.cardInputTitle.value = card ? card.title : (prefill?.title || "");
+      els.cardInputCategory.value = card ? card.category : (prefill?.category || "项目复盘");
+      els.cardInputSummary.value = card ? (card.summary || "") : (prefill?.summary || "");
+      els.cardInputTags.value = card ? (card.tags || []).join(", ") : (prefill?.tags || "");
+      els.cardInputContent.value = card ? (card.content || "") : (prefill?.content || "");
+
+      if (card) {
+        els.btnCardPin.classList.toggle("active-pin", !!card.pinned);
+      }
+      setTimeout(() => els.cardInputTitle.focus(), 50);
+    } else {
+      els.cardEditForm.classList.add("hidden");
+      els.cardReadView.classList.remove("hidden");
+      els.btnToggleCardEdit.classList.remove("hidden");
+      els.btnToggleCardEdit.textContent = "编辑";
+      els.btnCardPin.classList.remove("hidden");
+      els.btnCardDelete.classList.remove("hidden");
+      els.btnCardPin.classList.toggle("active-pin", !!card.pinned);
+
+      els.cardModalModeBadge.textContent = `${group.rune} ${card.category || "知识密文"}`;
+      els.cardModalTitle.textContent = "密文阅览";
+
+      const tagsMeta = (card.tags || []).map(t => `<span class="tag">#${escapeHtml(t)}</span>`).join("");
+      els.cardReadMeta.innerHTML = `
+        <span>最近刻录 ${formatDate(card.updatedAt || card.createdAt, true)}</span>
+        <span>·</span>
+        <span>初始 ${formatDate(card.createdAt)}</span>
+        ${tagsMeta}
+      `;
+      els.cardReadTitle.textContent = card.title;
+      if (card.summary) {
+        els.cardReadSummary.textContent = card.summary;
+        els.cardReadSummary.classList.remove("hidden");
+      } else {
+        els.cardReadSummary.classList.add("hidden");
+      }
+      els.cardReadContent.innerHTML = renderMarkdown(card.content);
+    }
+
+    els.cardModal.classList.remove("hidden");
+  }
+
+  function closeCardModal() {
+    els.cardModal.classList.add("hidden");
+    state.activeCardId = null;
+    state.isEditingCard = false;
+    state.promotingEssayId = null;
+  }
+
+  function handleSaveCard(e) {
+    e.preventDefault();
+    const title = els.cardInputTitle.value.trim();
+    const category = els.cardInputCategory.value.trim() || "未分类";
+    const summary = els.cardInputSummary.value.trim();
+    const tags = parseTags(els.cardInputTags.value);
+    const content = els.cardInputContent.value.trim();
+
+    if (!title) {
+      showToast("请填写密文标题");
+      els.cardInputTitle.focus();
+      return;
+    }
+
+    const now = new Date().toISOString();
+    if (state.activeCardId) {
+      const idx = state.data.cards.findIndex(c => c.id === state.activeCardId);
+      if (idx !== -1) {
+        state.data.cards[idx] = {
+          ...state.data.cards[idx],
+          title,
+          category,
+          summary,
+          tags,
+          content,
+          updatedAt: now
+        };
+      }
+      saveData();
+      renderAll();
+      openCardModal(state.activeCardId, false);
+      showToast("密文板已更新");
+    } else {
+      const newCard = {
+        id: generateId("card"),
+        title,
+        category,
+        summary,
+        tags,
+        content,
+        pinned: false,
+        createdAt: now,
+        updatedAt: now
+      };
+      state.data.cards.unshift(newCard);
+      saveData();
+      if (state.view !== "knowledge") {
+        switchView("knowledge");
+      }
+      renderAll();
+      closeCardModal();
+      showToast("已刻录为新的密文板");
+    }
+  }
+
+  // ==================== 随笔操作逻辑 ====================
+  function handlePublishEssay() {
+    const title = els.essayTitleInput.value.trim();
+    const content = els.essayContentInput.value.trim();
+    const tags = parseTags(els.essayTagsInput.value);
+
+    if (!content) {
+      showToast("先写下观测内容再发布吧");
+      els.essayContentInput.focus();
+      return;
+    }
+
+    const newEssay = {
+      id: generateId("essay"),
+      title,
+      mood: state.composerMood,
+      tags,
+      content,
+      createdAt: new Date().toISOString()
+    };
+
+    state.data.essays.unshift(newEssay);
+    saveData();
+
+    els.essayTitleInput.value = "";
+    els.essayContentInput.value = "";
+    els.essayTagsInput.value = "";
+
+    renderAll();
+    showToast("冰原随笔已发布");
+  }
+
+  function openEssayModal(essayId) {
+    const essay = state.data.essays.find(e => e.id === essayId);
+    if (!essay) return;
+    state.editingEssayId = essayId;
+    els.editEssayTitle.value = essay.title || "";
+    els.editEssayMood.value = essay.mood || "灵感";
+    els.editEssayTags.value = (essay.tags || []).join(", ");
+    els.editEssayContent.value = essay.content || "";
+    els.essayModal.classList.remove("hidden");
+    setTimeout(() => els.editEssayContent.focus(), 50);
+  }
+
+  function closeEssayModal() {
+    els.essayModal.classList.add("hidden");
+    state.editingEssayId = null;
+  }
+
+  function handleSaveEssayEdit(e) {
+    e.preventDefault();
+    const content = els.editEssayContent.value.trim();
+    if (!content) {
+      showToast("随笔正文不能为空");
+      return;
+    }
+    const idx = state.data.essays.findIndex(item => item.id === state.editingEssayId);
+    if (idx !== -1) {
+      state.data.essays[idx] = {
+        ...state.data.essays[idx],
+        title: els.editEssayTitle.value.trim(),
+        mood: els.editEssayMood.value,
+        tags: parseTags(els.editEssayTags.value),
+        content,
+        updatedAt: new Date().toISOString()
+      };
+      saveData();
+      renderAll();
+      closeEssayModal();
+      showToast("随笔修订已保存");
+    }
+  }
+
+  // ==================== 数据导入导出 ====================
+  function downloadFile(filename, content, mime) {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function exportJson() {
+    const dateStr = formatDate(new Date().toISOString());
+    const payload = JSON.stringify(state.data, null, 2);
+    downloadFile(`kindred-foldartal-archive-${dateStr}.json`, payload, "application/json;charset=utf-8");
+    showToast("已导出 JSON 完整档案");
+  }
+
+  function exportMarkdown() {
+    const dateStr = formatDate(new Date().toISOString());
+    const lines = [
+      `# KINDRED · 银凇密文知识库典籍`,
+      ``,
+      `> 导出时间：${formatDate(new Date().toISOString(), true)}`,
+      ``,
+      `---`,
+      ``,
+      `## 一、知识密文板（${state.data.cards.length} 枚）`,
+      ``
+    ];
+
+    state.data.cards.forEach(card => {
+      lines.push(`### ${card.title}`);
+      lines.push(`- **堆叠分类**：${card.category || "未分类"} | **标签**：${(card.tags || []).map(t => "#" + t).join(" ") || "无"} | **刻录于**：${formatDate(card.updatedAt || card.createdAt)}`);
+      if (card.summary) lines.push(`- **摘要**：${card.summary}`);
+      lines.push(``);
+      lines.push(card.content || "");
+      lines.push(``, `---`, ``);
+    });
+
+    lines.push(`## 二、冰原随笔（${state.data.essays.length} 条）`, ``);
+    state.data.essays.forEach(essay => {
+      const heading = essay.title ? `${essay.title}（${formatDate(essay.createdAt, true)}）` : formatDate(essay.createdAt, true);
+      lines.push(`### ${heading}`);
+      lines.push(`- **类型**：${essay.mood || "手记"} | **标签**：${(essay.tags || []).map(t => "#" + t).join(" ") || "无"}`);
+      lines.push(``);
+      lines.push(essay.content || "");
+      lines.push(``, `---`, ``);
+    });
+
+    downloadFile(`kindred-foldartal-archive-${dateStr}.md`, lines.join("\n"), "text/markdown;charset=utf-8");
+    showToast("已导出 Markdown 典籍");
+  }
+
+  function handleImportJson(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        if (!Array.isArray(parsed.cards) && !Array.isArray(parsed.essays)) {
+          throw new Error("无效的档案格式");
+        }
+        const existingCardIds = new Set(state.data.cards.map(c => c.id));
+        const existingEssayIds = new Set(state.data.essays.map(item => item.id));
+
+        let addedCards = 0;
+        let addedEssays = 0;
+
+        (parsed.cards || []).forEach(c => {
+          if (c && c.title && !existingCardIds.has(c.id)) {
+            state.data.cards.push({ ...c, id: c.id || generateId("card") });
+            addedCards++;
+          }
+        });
+        (parsed.essays || []).forEach(item => {
+          if (item && item.content && !existingEssayIds.has(item.id)) {
+            state.data.essays.push({ ...item, id: item.id || generateId("essay") });
+            addedEssays++;
+          }
+        });
+
+        saveData();
+        renderAll();
+        els.dataModal.classList.add("hidden");
+        showToast(`导入成功：新增 ${addedCards} 枚密文、${addedEssays} 条随笔`);
+      } catch (err) {
+        showToast("导入失败：请确认选择的是有效的 JSON 档案文件");
+      } finally {
+        e.target.value = "";
+      }
+    };
+    reader.readAsText(file, "utf-8");
+  }
+
+  // ==================== 事件绑定 ====================
+  function bindEvents() {
+    // 顶部切换
+    els.tabKnowledge.addEventListener("click", () => switchView("knowledge"));
+    els.tabEssays.addEventListener("click", () => switchView("essays"));
+    els.btnTheme.addEventListener("click", toggleTheme);
+
+    // 全局搜索
+    els.globalSearch.addEventListener("input", (e) => {
+      state.search = e.target.value;
+      renderKnowledge();
+      renderEssays();
+    });
+
+    // 视图模式切换（堆叠 / 平铺）
+    els.btnModeStack.addEventListener("click", () => setViewMode("stack"));
+    els.btnModeGrid.addEventListener("click", () => setViewMode("grid"));
+
+    // 分类筛选
+    els.categoryPills.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-category]");
+      if (!btn) return;
+      const cat = btn.dataset.category;
+      state.selectedCategory = cat;
+      state.expandedCategory = cat === "全部" ? null : cat;
+      renderKnowledge();
+    });
+
+    els.filterPinned.addEventListener("change", (e) => {
+      state.onlyPinned = e.target.checked;
+      renderKnowledge();
+    });
+
+    els.sortCards.addEventListener("change", (e) => {
+      state.sortBy = e.target.value;
+      renderKnowledge();
+    });
+
+    // 展开/返回堆叠
+    const openStackFromEl = (stackEl) => {
+      if (!stackEl) return;
+      const cat = stackEl.dataset.stackCategory;
+      if (!cat) return;
+      state.expandedCategory = cat;
+      state.selectedCategory = cat;
+      renderKnowledge();
+    };
+
+    els.stacksGrid.addEventListener("click", (e) => {
+      openStackFromEl(e.target.closest(".stack-deck"));
+    });
+
+    els.stacksGrid.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        const stackEl = e.target.closest(".stack-deck");
+        if (stackEl) {
+          e.preventDefault();
+          openStackFromEl(stackEl);
+        }
+      }
+    });
+
+    els.btnBackToStacks.addEventListener("click", () => {
+      state.expandedCategory = null;
+      state.selectedCategory = "全部";
+      renderKnowledge();
+    });
+
+    els.btnNewCardInCat.addEventListener("click", () => {
+      const cat = state.expandedCategory || (state.selectedCategory !== "全部" ? state.selectedCategory : "项目复盘");
+      openCardModal(null, true, { category: cat });
+    });
+
+    els.btnNewCard.addEventListener("click", () => {
+      const cat = state.expandedCategory || (state.selectedCategory !== "全部" ? state.selectedCategory : "项目复盘");
+      openCardModal(null, true, { category: cat });
+    });
+    els.btnEmptyNewCard.addEventListener("click", () => openCardModal(null, true));
+
+    // 单张卡片点击
+    els.cardsGrid.addEventListener("click", (e) => {
+      const cardEl = e.target.closest(".knowledge-card");
+      if (!cardEl) return;
+      openCardModal(cardEl.dataset.cardId, false);
+    });
+
+    els.cardsGrid.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        const cardEl = e.target.closest(".knowledge-card");
+        if (cardEl) {
+          e.preventDefault();
+          openCardModal(cardEl.dataset.cardId, false);
+        }
+      }
+    });
+
+    // 卡片弹窗内部
+    els.btnCloseCardModal.addEventListener("click", closeCardModal);
+    els.cardModal.addEventListener("click", (e) => {
+      if (e.target === els.cardModal) closeCardModal();
+    });
+
+    els.btnToggleCardEdit.addEventListener("click", () => {
+      if (!state.activeCardId) return;
+      openCardModal(state.activeCardId, !state.isEditingCard);
+    });
+
+    els.btnCancelCardEdit.addEventListener("click", () => {
+      if (state.activeCardId) {
+        openCardModal(state.activeCardId, false);
+      } else {
+        closeCardModal();
+      }
+    });
+
+    els.cardEditForm.addEventListener("submit", handleSaveCard);
+
+    els.btnCardPin.addEventListener("click", () => {
+      if (!state.activeCardId) return;
+      const card = state.data.cards.find(c => c.id === state.activeCardId);
+      if (!card) return;
+      card.pinned = !card.pinned;
+      saveData();
+      els.btnCardPin.classList.toggle("active-pin", card.pinned);
+      renderKnowledge();
+      showToast(card.pinned ? "已设为修辞置顶" : "已取消修辞置顶");
+    });
+
+    els.btnCardDelete.addEventListener("click", () => {
+      if (!state.activeCardId) return;
+      const card = state.data.cards.find(c => c.id === state.activeCardId);
+      if (!card) return;
+      if (confirm(`确定要销毁密文板「${card.title}」吗？此操作无法撤销。`)) {
+        state.data.cards = state.data.cards.filter(c => c.id !== state.activeCardId);
+        state.data.deletedIds.cards.push(state.activeCardId);
+        state.data.deletedIds.cards = state.data.deletedIds.cards.slice(-200);
+        saveData();
+        renderAll();
+        closeCardModal();
+        showToast("已销毁该密文板");
+      }
+    });
+
+    // 随笔区
+    els.moodSelector.addEventListener("click", (e) => {
+      const chip = e.target.closest(".mood-chip");
+      if (!chip) return;
+      state.composerMood = chip.dataset.mood;
+      els.moodSelector.querySelectorAll(".mood-chip").forEach(el => {
+        el.classList.toggle("active", el === chip);
+      });
+    });
+
+    els.btnPublishEssay.addEventListener("click", handlePublishEssay);
+    els.essayContentInput.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        handlePublishEssay();
+      }
+    });
+
+    els.essayMoodFilters.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-mood]");
+      if (!btn) return;
+      state.selectedMood = btn.dataset.mood;
+      els.essayMoodFilters.querySelectorAll("button").forEach(el => {
+        el.classList.toggle("active", el === btn);
+      });
+      renderEssays();
+    });
+
+    els.essaysTimeline.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-action]");
+      if (!btn) return;
+      const itemEl = btn.closest(".essay-item");
+      const essayId = itemEl?.dataset.essayId;
+      const essay = state.data.essays.find(item => item.id === essayId);
+      if (!essay) return;
+
+      const action = btn.dataset.action;
+      if (action === "edit") {
+        openEssayModal(essayId);
+      } else if (action === "delete") {
+        if (confirm("确定要移除这条冰原随笔吗？")) {
+          state.data.essays = state.data.essays.filter(item => item.id !== essayId);
+          state.data.deletedIds.essays.push(essayId);
+          state.data.deletedIds.essays = state.data.deletedIds.essays.slice(-200);
+          saveData();
+          renderAll();
+          showToast("随笔已移除");
+        }
+      } else if (action === "promote") {
+        openCardModal(null, true, {
+          fromEssayId: essay.id,
+          title: essay.title || stripMarkdown(essay.content).slice(0, 24),
+          category: essay.mood === "复盘" ? "项目复盘" : (essay.mood === "灵感" ? "使用指南" : "技术沉淀"),
+          summary: stripMarkdown(essay.content).slice(0, 90),
+          tags: (essay.tags || []).join(", "),
+          content: essay.content
+        });
+      }
+    });
+
+    // 随笔编辑弹窗
+    els.btnCloseEssayModal.addEventListener("click", closeEssayModal);
+    els.btnCancelEssayEdit.addEventListener("click", closeEssayModal);
+    els.essayModal.addEventListener("click", (e) => {
+      if (e.target === els.essayModal) closeEssayModal();
+    });
+    els.essayEditForm.addEventListener("submit", handleSaveEssayEdit);
+
+    // 解锁屏与 GitHub 云端同步事件
+    els.authForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const cfg = {
+        owner: els.ghOwner.value.trim(),
+        repo: els.ghRepo.value.trim(),
+        branch: els.ghBranch.value.trim() || "main",
+        path: (els.ghPath.value.trim() || "kindred-data.json").replace(/^\/+/, ""),
+        token: els.ghToken.value.trim()
+      };
+      if (!cfg.owner || !cfg.repo || !cfg.token) {
+        showAuthStatus("请完整填写 GitHub 用户名、私有仓库名与 Token", true);
+        return;
+      }
+
+      els.btnAuthSubmit.disabled = true;
+      showAuthStatus("正在验证密钥并拉取云端密文...");
+      try {
+        await pullFromGitHub(cfg, { silent: true });
+        saveGhConfig(cfg);
+        updateSyncUi("synced");
+        showAuthStatus("");
+        unlockApp();
+        showToast("验证通过，已连接 GitHub 云端同步");
+      } catch (err) {
+        showAuthStatus(err.message || "验证失败，请核对配置与网络", true);
+      } finally {
+        els.btnAuthSubmit.disabled = false;
+      }
+    });
+
+    els.btnLocalOnly.addEventListener("click", () => {
+      showAuthStatus("");
+      unlockApp();
+      updateSyncUi("local");
+      showToast("已进入本机离线模式");
+    });
+
+    els.btnSyncStatus.addEventListener("click", () => {
+      if (!state.ghConfig) {
+        openAuthGate(false);
+        return;
+      }
+      if (state.syncState === "error") {
+        pushToGitHub(true);
+      } else {
+        pullFromGitHub(state.ghConfig, { silent: false }).catch(() => {});
+      }
+    });
+
+    els.btnPullNow.addEventListener("click", () => {
+      if (state.ghConfig) pullFromGitHub(state.ghConfig, { silent: false }).catch(() => {});
+    });
+
+    els.btnPushNow.addEventListener("click", () => {
+      if (state.ghConfig) pushToGitHub(true);
+    });
+
+    els.btnOpenSyncConfig.addEventListener("click", () => {
+      els.dataModal.classList.add("hidden");
+      openAuthGate(true);
+    });
+
+    els.btnLockLogout.addEventListener("click", () => {
+      if (confirm("确定要锁定并清除本机保存的 GitHub Token 与本地缓存吗？云端数据不受影响。")) {
+        saveGhConfig(null);
+        setRemoteSha(null);
+        localStorage.removeItem(STORAGE_KEY);
+        state.data = cloneDefaultData();
+        state.lastSyncedAt = null;
+        els.dataModal.classList.add("hidden");
+        els.ghToken.value = "";
+        updateSyncUi("local");
+        openAuthGate(false);
+        showToast("已锁定并清除本机密钥");
+      }
+    });
+
+    // 数据管理弹窗
+    els.btnDataModal.addEventListener("click", () => {
+      updateSyncUi(state.syncState);
+      els.dataModal.classList.remove("hidden");
+    });
+    els.btnCloseDataModal.addEventListener("click", () => els.dataModal.classList.add("hidden"));
+    els.dataModal.addEventListener("click", (e) => {
+      if (e.target === els.dataModal) els.dataModal.classList.add("hidden");
+    });
+    els.btnExportJson.addEventListener("click", exportJson);
+    els.btnExportMd.addEventListener("click", exportMarkdown);
+    els.inputImportJson.addEventListener("change", handleImportJson);
+    els.btnResetDemo.addEventListener("click", () => {
+      if (confirm("确定要重置为萨米示例密文吗？这会覆盖当前浏览器中的内容。")) {
+        state.data = cloneDefaultData();
+        state.expandedCategory = null;
+        state.selectedCategory = "全部";
+        saveData();
+        renderAll();
+        els.dataModal.classList.add("hidden");
+        showToast("已恢复萨米示例密文");
+      }
+    });
+
+    // 全局快捷键
+    document.addEventListener("keydown", (e) => {
+      const tag = document.activeElement?.tagName;
+      const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+
+      if (e.key === "/" && !inInput) {
+        e.preventDefault();
+        els.globalSearch.focus();
+      } else if (e.key === "Escape") {
+        if (!els.cardModal.classList.contains("hidden")) closeCardModal();
+        if (!els.essayModal.classList.contains("hidden")) closeEssayModal();
+        if (!els.dataModal.classList.contains("hidden")) els.dataModal.classList.add("hidden");
+      }
+    });
+  }
+
+  // ==================== 启动 ====================
+  initTheme();
+  initSnowCanvas();
+  bindEvents();
+  renderAll();
+  bootstrapAuth();
+})();

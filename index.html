@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KINDRED · 银凇密文知识库</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- 极北风雪微粒层 -->
+  <canvas id="snow-canvas" aria-hidden="true"></canvas>
+
+  <!-- ==================== 个人密钥解锁屏（未验证时隐藏正文） ==================== -->
+  <div class="auth-gate" id="auth-gate" role="dialog" aria-modal="true" aria-labelledby="auth-gate-title">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-emblem" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.8">
+            <polygon points="18,2 33,10 33,26 18,34 3,26 3,10" stroke-opacity="0.45"/>
+            <path d="M18 6v24M18 11l8 6M18 11l-8 6M18 22l6-4M18 22l-6-4"/>
+            <circle cx="18" cy="18" r="2.2" fill="currentColor" stroke="none"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title-row">
+            <span class="brand-name">KINDRED</span>
+            <span class="brand-rune" aria-hidden="true">ᛊᚨᛗᛁ</span>
+          </div>
+          <span class="brand-sub">银凇止境 · 私人密文知识库</span>
+        </div>
+      </div>
+
+      <h1 class="auth-title" id="auth-gate-title">验证密文密钥以同步档案</h1>
+      <p class="auth-desc">所有笔记加密存放在你本人的 GitHub 私有仓库中。填写仓库与精细权限 Token 后，即可在所有设备间安全同步。</p>
+
+      <div class="auth-status hidden" id="auth-status"></div>
+
+      <form id="auth-form" class="auth-form">
+        <div class="form-row">
+          <div class="form-group flex-1">
+            <label for="gh-owner">GitHub 用户名 *</label>
+            <input type="text" id="gh-owner" required placeholder="例如：your-name" autocomplete="username">
+          </div>
+          <div class="form-group flex-1">
+            <label for="gh-repo">私有数据仓库名 *</label>
+            <input type="text" id="gh-repo" required value="kindred-kb-data" placeholder="例如：kindred-kb-data">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="gh-token">GitHub Personal Access Token *</label>
+          <input type="password" id="gh-token" required placeholder="github_pat_...（仅需该私有仓库 Contents 读写权限）" autocomplete="current-password">
+        </div>
+
+        <details class="auth-advanced">
+          <summary>高级选项（分支与数据文件路径）</summary>
+          <div class="form-row" style="margin-top: 10px;">
+            <div class="form-group flex-1">
+              <label for="gh-branch">分支名</label>
+              <input type="text" id="gh-branch" value="main" placeholder="main">
+            </div>
+            <div class="form-group flex-2">
+              <label for="gh-path">数据文件路径</label>
+              <input type="text" id="gh-path" value="kindred-data.json" placeholder="kindred-data.json">
+            </div>
+          </div>
+        </details>
+
+        <div class="auth-actions">
+          <button type="submit" class="btn-primary full-width" id="btn-auth-submit">
+            <span>解锁并同步云端密文</span>
+          </button>
+          <button type="button" class="btn-ghost full-width hidden" id="btn-local-only">
+            仅在当前浏览器本地使用（不联网）
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="app-shell locked" id="app-shell">
+    <!-- 顶部导航栏 -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-emblem" aria-hidden="true">
+            <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.8">
+              <polygon points="18,2 33,10 33,26 18,34 3,26 3,10" stroke-opacity="0.45"/>
+              <path d="M18 6v24M18 11l8 6M18 11l-8 6M18 22l6-4M18 22l-6-4"/>
+              <circle cx="18" cy="18" r="2.2" fill="currentColor" stroke="none"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <div class="brand-title-row">
+              <span class="brand-name">KINDRED</span>
+              <span class="brand-rune" aria-hidden="true">ᛊᚨᛗᛁ</span>
+            </div>
+            <span class="brand-sub">银凇止境 · 个人密文知识库</span>
+          </div>
+        </div>
+
+        <nav class="main-nav" aria-label="主分区切换">
+          <button class="nav-tab active" data-view="knowledge" id="tab-knowledge">
+            <span class="tab-rune" aria-hidden="true">ᛟ</span>
+            <span>知识密文</span>
+            <span class="nav-count" id="count-knowledge">0</span>
+          </button>
+          <button class="nav-tab" data-view="essays" id="tab-essays">
+            <span class="tab-rune" aria-hidden="true">ᚲ</span>
+            <span>冰原随笔</span>
+            <span class="nav-count" id="count-essays">0</span>
+          </button>
+        </nav>
+
+        <div class="topbar-actions">
+          <div class="search-box">
+            <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="search" id="global-search" placeholder="检索密文或随笔... ( / )" autocomplete="off">
+          </div>
+
+          <button class="sync-pill" id="btn-sync-status" title="点击立即同步 GitHub 云端数据" aria-label="云端同步状态">
+            <span class="sync-dot" id="sync-dot"></span>
+            <span class="sync-text" id="sync-text">本地模式</span>
+          </button>
+
+          <button class="icon-btn" id="btn-data-modal" title="云端同步与档案管理" aria-label="云端同步与档案管理">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          </button>
+
+          <button class="icon-btn" id="btn-theme" title="切换极夜/雪昼模式" aria-label="切换极夜/雪昼模式">
+            <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+            <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- 主内容区 -->
+    <main class="main-container">
+      <!-- ==================== 知识区 ==================== -->
+      <section class="view-section active" id="view-knowledge" aria-label="知识区">
+        <div class="section-header">
+          <div class="section-intro">
+            <div class="sami-kicker">
+              <span class="rune-strip" aria-hidden="true">ᚨᛖᛊᛏᚨᚱ · FOLDARTAL ARCHIVE</span>
+              <span class="kicker-line"></span>
+            </div>
+            <h1>知识密文板</h1>
+            <p>同类经验以密文板形式堆叠归档；点击任意堆叠即可展开该分类下的全部卡片。</p>
+          </div>
+          <div class="header-right-actions">
+            <div class="view-mode-switch" role="group" aria-label="卡片展示模式">
+              <button class="mode-btn active" id="btn-mode-stack" title="按分类堆叠显示">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 2 10 5-10 5L2 7l10-5Z"/><path d="m2 12 10 5 10-5"/><path d="m2 17 10 5 10-5"/></svg>
+                <span>堆叠</span>
+              </button>
+              <button class="mode-btn" id="btn-mode-grid" title="全部平铺显示">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                <span>平铺</span>
+              </button>
+            </div>
+            <button class="btn-primary" id="btn-new-card">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              <span>刻录新密文</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 分类与排序栏 -->
+        <div class="filter-bar">
+          <div class="category-pills" id="category-pills">
+            <!-- 动态渲染分类 -->
+          </div>
+          <div class="filter-right">
+            <label class="toggle-pinned">
+              <input type="checkbox" id="filter-pinned">
+              <span>仅看修辞置顶</span>
+            </label>
+            <select id="sort-cards" class="select-input" aria-label="排序方式">
+              <option value="updated">按最近刻录</option>
+              <option value="created">按初始时间</option>
+              <option value="title">按标题排序</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 展开单个堆叠时的返回引导栏 -->
+        <div class="stack-breadcrumb hidden" id="stack-breadcrumb">
+          <button class="btn-back-stack" id="btn-back-to-stacks">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+            <span>返回密文堆叠总览</span>
+          </button>
+          <div class="breadcrumb-current" id="breadcrumb-current"></div>
+          <button class="btn-secondary btn-sm" id="btn-new-card-in-cat">+ 在此堆叠新增卡片</button>
+        </div>
+
+        <!-- 堆叠视图容器 -->
+        <div class="stacks-grid" id="stacks-grid">
+          <!-- 动态渲染同类堆叠卡片 -->
+        </div>
+
+        <!-- 平铺 / 展开卡片网格 -->
+        <div class="cards-grid hidden" id="cards-grid">
+          <!-- 动态渲染单张知识卡片 -->
+        </div>
+
+        <div class="empty-state hidden" id="cards-empty">
+          <div class="empty-rune" aria-hidden="true">ᛟ</div>
+          <h3>雪原之上暂未寻得匹配密文</h3>
+          <p>尝试切换分类、清空检索词，或点击右上角刻录一条新的项目经验。</p>
+          <button class="btn-secondary" id="btn-empty-new-card">刻录第一枚密文</button>
+        </div>
+      </section>
+
+      <!-- ==================== 随笔区 ==================== -->
+      <section class="view-section" id="view-essays" aria-label="随笔区">
+        <div class="section-header">
+          <div class="section-intro">
+            <div class="sami-kicker">
+              <span class="rune-strip" aria-hidden="true">ᚲᚹᚨᛗᚨ · EXPEDITION LOGS</span>
+              <span class="kicker-line"></span>
+            </div>
+            <h1>冰原随笔</h1>
+            <p>随时记下零散灵感、阶段思考与日常观测；成熟的思绪可一键刻录为知识密文板。</p>
+          </div>
+        </div>
+
+        <!-- 快速写作框 -->
+        <div class="essay-composer">
+          <div class="composer-rune-bar" aria-hidden="true">
+            <span>ᚲᚹᚨᛗᚨ // NEW RECORD</span>
+            <span>CTRL + ENTER 宣告发布</span>
+          </div>
+          <input type="text" id="essay-title-input" class="composer-title" placeholder="手记标题（选填，短想法可直接留空）">
+          <textarea id="essay-content-input" class="composer-textarea" rows="4" placeholder="此刻在想什么？支持 Markdown 语法，按 Ctrl + Enter 快速落笔..."></textarea>
+          <div class="composer-footer">
+            <div class="composer-meta">
+              <div class="mood-selector" id="mood-selector" role="radiogroup" aria-label="随笔类型">
+                <button type="button" class="mood-chip active" data-mood="灵感"><span class="chip-rune">ᛇ</span> 灵感</button>
+                <button type="button" class="mood-chip" data-mood="思考"><span class="chip-rune">ᛟ</span> 思考</button>
+                <button type="button" class="mood-chip" data-mood="复盘"><span class="chip-rune">ᚦ</span> 复盘</button>
+                <button type="button" class="mood-chip" data-mood="日常"><span class="chip-rune">ᛒ</span> 日常</button>
+              </div>
+              <input type="text" id="essay-tags-input" class="composer-tags" placeholder="标签，逗号分隔（如：架构, 灵感）">
+            </div>
+            <button class="btn-primary" id="btn-publish-essay">
+              <span>发布随笔</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 随笔筛选栏 -->
+        <div class="essay-filter-bar">
+          <div class="mood-filters" id="essay-mood-filters">
+            <button class="pill active" data-mood="全部">全部手记</button>
+            <button class="pill" data-mood="灵感">ᛇ 灵感</button>
+            <button class="pill" data-mood="思考">ᛟ 思考</button>
+            <button class="pill" data-mood="复盘">ᚦ 复盘</button>
+            <button class="pill" data-mood="日常">ᛒ 日常</button>
+          </div>
+          <span class="essay-hint" id="essay-stats-text"></span>
+        </div>
+
+        <!-- 随笔时间线 -->
+        <div class="essays-timeline" id="essays-timeline">
+          <!-- 动态渲染随笔 -->
+        </div>
+
+        <div class="empty-state hidden" id="essays-empty">
+          <div class="empty-rune" aria-hidden="true">ᚲ</div>
+          <h3>手记尚为空白</h3>
+          <p>在上方石板中写下你的第一条冰原观测吧。</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <span class="footer-rune" aria-hidden="true">ᛊᚨᛗᛁ · ᛃᛟᚲᛚᚢᛗᚨᚱᚲᚨᚱ</span>
+      <span>KINDRED 银凇密文知识库 · 本地存储 · 支持 JSON / Markdown 随时归档</span>
+    </footer>
+  </div>
+
+  <!-- ==================== 知识卡片 查看/编辑 弹窗 ==================== -->
+  <div class="modal-backdrop hidden" id="card-modal" role="dialog" aria-modal="true" aria-labelledby="card-modal-title">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <div class="modal-header-left">
+          <span class="modal-badge" id="card-modal-mode-badge">密文阅览</span>
+          <h2 id="card-modal-title">知识密文</h2>
+        </div>
+        <div class="modal-header-actions">
+          <button class="btn-ghost" id="btn-toggle-card-edit">编辑</button>
+          <button class="icon-btn" id="btn-card-pin" title="修辞置顶" aria-label="修辞置顶">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+          </button>
+          <button class="icon-btn danger" id="btn-card-delete" title="销毁密文" aria-label="销毁密文">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+          </button>
+          <button class="icon-btn" id="btn-close-card-modal" aria-label="关闭">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- 阅读视图 -->
+      <div class="modal-body" id="card-read-view">
+        <div class="card-detail-meta" id="card-read-meta"></div>
+        <h1 class="card-detail-title" id="card-read-title"></h1>
+        <p class="card-detail-summary" id="card-read-summary"></p>
+        <div class="markdown-body" id="card-read-content"></div>
+      </div>
+
+      <!-- 编辑视图 -->
+      <form class="modal-body hidden" id="card-edit-form">
+        <div class="form-row">
+          <div class="form-group flex-2">
+            <label for="card-input-title">密文标题 *</label>
+            <input type="text" id="card-input-title" required placeholder="例如：长列表渲染优化实践">
+          </div>
+          <div class="form-group flex-1">
+            <label for="card-input-category">所属堆叠分类 *</label>
+            <input type="text" id="card-input-category" list="category-suggestions" required placeholder="例如：项目复盘">
+            <datalist id="category-suggestions">
+              <option value="项目复盘">
+              <option value="技术沉淀">
+              <option value="架构设计">
+              <option value="使用指南">
+              <option value="踩坑指南">
+              <option value="工具效率">
+            </datalist>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <div class="form-group flex-2">
+            <label for="card-input-summary">核心摘要（刻录在卡片封面）</label>
+            <input type="text" id="card-input-summary" placeholder="提炼核心结论，便于在堆叠封面一眼识别">
+          </div>
+          <div class="form-group flex-1">
+            <label for="card-input-tags">标签（逗号分隔）</label>
+            <input type="text" id="card-input-tags" placeholder="例如：性能优化, 前端, 复盘">
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div class="label-with-hint">
+            <label for="card-input-content">密文正文（支持 Markdown）</label>
+            <span class="hint-text">支持 # 标题、**加粗**、`代码`、```代码块```、- 列表、> 引用</span>
+          </div>
+          <textarea id="card-input-content" rows="12" placeholder="记录背景、问题分析、解决方案或复盘总结..."></textarea>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" id="btn-cancel-card-edit">取消</button>
+          <button type="submit" class="btn-primary">刻录保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 随笔编辑弹窗 ==================== -->
+  <div class="modal-backdrop hidden" id="essay-modal" role="dialog" aria-modal="true" aria-labelledby="essay-modal-heading">
+    <div class="modal-panel modal-md">
+      <div class="modal-header">
+        <h2 id="essay-modal-heading">修订冰原随笔</h2>
+        <button class="icon-btn" id="btn-close-essay-modal" aria-label="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form class="modal-body" id="essay-edit-form">
+        <div class="form-group">
+          <label for="edit-essay-title">标题（选填）</label>
+          <input type="text" id="edit-essay-title" placeholder="可留空">
+        </div>
+        <div class="form-row">
+          <div class="form-group flex-1">
+            <label for="edit-essay-mood">类型</label>
+            <select id="edit-essay-mood" class="select-input full-width">
+              <option value="灵感">ᛇ 灵感</option>
+              <option value="思考">ᛟ 思考</option>
+              <option value="复盘">ᚦ 复盘</option>
+              <option value="日常">ᛒ 日常</option>
+            </select>
+          </div>
+          <div class="form-group flex-2">
+            <label for="edit-essay-tags">标签（逗号分隔）</label>
+            <input type="text" id="edit-essay-tags" placeholder="例如：想法, 架构">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="edit-essay-content">正文（支持 Markdown）*</label>
+          <textarea id="edit-essay-content" rows="8" required></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" id="btn-cancel-essay-edit">取消</button>
+          <button type="submit" class="btn-primary">保存修订</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== 数据导入/导出弹窗 ==================== -->
+  <div class="modal-backdrop hidden" id="data-modal" role="dialog" aria-modal="true" aria-labelledby="data-modal-heading">
+    <div class="modal-panel modal-sm">
+      <div class="modal-header">
+        <h2 id="data-modal-heading">密文档案管理</h2>
+        <button class="icon-btn" id="btn-close-data-modal" aria-label="关闭">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body data-actions-body">
+        <div class="sync-summary-box" id="sync-summary-box">
+          <div class="sync-summary-head">
+            <span class="sync-summary-title">GitHub 私有库同步</span>
+            <span class="sync-summary-badge" id="sync-summary-badge">未连接</span>
+          </div>
+          <p class="sync-summary-meta" id="sync-summary-meta">尚未配置云端仓库，当前数据仅保存在此浏览器。</p>
+          <div class="sync-summary-btns">
+            <button class="btn-secondary btn-sm" id="btn-pull-now">↓ 立即拉取</button>
+            <button class="btn-secondary btn-sm" id="btn-push-now">↑ 立即推送</button>
+            <button class="btn-ghost btn-sm" id="btn-open-sync-config">配置仓库</button>
+            <button class="btn-ghost btn-sm danger-text hidden" id="btn-lock-logout">锁定退出</button>
+          </div>
+        </div>
+
+        <p class="data-desc">支持随时导出 JSON / Markdown 本地备份，或从外部备份文件合并导入。</p>
+        <div class="data-action-list">
+          <button class="data-action-btn" id="btn-export-json">
+            <span class="data-action-title">ᛟ 导出 JSON 完整档案</span>
+            <span class="data-action-sub">包含全部密文卡片与随笔，用于备份或跨设备同步</span>
+          </button>
+          <button class="data-action-btn" id="btn-export-md">
+            <span class="data-action-title">ᚲ 导出为 Markdown 典籍</span>
+            <span class="data-action-sub">整理为单个 .md 文档，便于阅读与版本管理</span>
+          </button>
+          <label class="data-action-btn" for="input-import-json">
+            <span class="data-action-title">ᛒ 导入 JSON 档案文件</span>
+            <span class="data-action-sub">合并导入外部备份（不会覆盖现有不同 ID 的记录）</span>
+            <input type="file" id="input-import-json" accept=".json" class="hidden">
+          </label>
+          <button class="data-action-btn danger-outline" id="btn-reset-demo">
+            <span class="data-action-title">↺ 重置为萨米示例密文</span>
+            <span class="data-action-sub">恢复初始示例数据（操作前建议先导出备份）</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 提示 -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
