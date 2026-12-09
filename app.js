@@ -1543,6 +1543,8 @@
     realmStatWorkEssays: document.getElementById("realm-stat-work-essays"),
     realmStatLifeCards: document.getElementById("realm-stat-life-cards"),
     realmStatLifeEssays: document.getElementById("realm-stat-life-essays"),
+    hudTotalCards: document.getElementById("hud-total-cards"),
+    hudTotalEssays: document.getElementById("hud-total-essays"),
     realmSyncHint: document.getElementById("realm-sync-hint"),
     btnBrandHome: document.getElementById("btn-brand-home"),
     brandRealmSub: document.getElementById("brand-realm-sub"),
@@ -1728,6 +1730,8 @@
     if (els.realmStatWorkEssays) els.realmStatWorkEssays.textContent = `${workEssays} 条随笔`;
     if (els.realmStatLifeCards) els.realmStatLifeCards.textContent = `${lifeCards} 枚密文`;
     if (els.realmStatLifeEssays) els.realmStatLifeEssays.textContent = `${lifeEssays} 条随笔`;
+    if (els.hudTotalCards) els.hudTotalCards.textContent = String(state.data.cards.length);
+    if (els.hudTotalEssays) els.hudTotalEssays.textContent = String(state.data.essays.length);
   }
 
   function switchView(view) {

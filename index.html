@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KINDRED · 银凇密文知识库</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="styles.css?v=20261209-11">
+  <link rel="stylesheet" href="styles.css?v=20261209-12">
 </head>
 <body>
   <!-- 极北风雪微粒层 -->
@@ -79,92 +79,137 @@
     </div>
   </div>
 
-  <!-- ==================== 启动双碑宣告屏（萨米 · 探索者的银凇止境） ==================== -->
+  <!-- ==================== 启动界域星图（参考萨米肉鸽「文化比较」构筑页） ==================== -->
   <div class="realm-gate hidden" id="realm-gate" aria-label="选择知识库界域">
-    <!-- 明日方舟官方银凇止境主视觉背景层 -->
+    <!-- 深海墨绿极光星幕 + 官方原画暗底融合 -->
     <div class="sami-bg-art" id="sami-horizon" aria-hidden="true">
       <img src="assets/sami-banner.png" alt="" class="sami-bg-img">
       <div class="sami-bg-veil"></div>
+      <div class="sami-aurora-beam beam-a"></div>
+      <div class="sami-aurora-beam beam-b"></div>
     </div>
 
-    <div class="realm-gate-inner">
-      <div class="realm-gate-header">
-        <div class="expedition-kicker">
-          <span class="exp-line"></span>
-          <span class="exp-code" aria-hidden="true">EXPEDITIONER'S JOKLUMARKAR // ᛊᚨᛗᛁ</span>
-          <span class="exp-line"></span>
+    <!-- 左上角游戏 HUD 抬头 -->
+    <div class="sami-hud-top">
+      <div class="sami-hud-left">
+        <img src="assets/foldartal-light.png" alt="" class="sami-hud-icon">
+        <div class="sami-hud-title-block">
+          <div class="sami-hud-main-title">银凇归档</div>
+          <div class="sami-hud-sub-rune" aria-hidden="true">ᛊᚨᛗᛁ · JOKLUMARKAR</div>
         </div>
-        <h1 class="expedition-title">探索者的银凇止境</h1>
-        <p class="expedition-sub">KINDRED 个人密文归档 · 择一界碑宣告启程</p>
+        <div class="sami-hud-bar">
+          <span class="hud-phase">第一阶段</span>
+          <span class="hud-metric">密文总计 <b id="hud-total-cards">0</b></span>
+          <span class="hud-metric">随笔总计 <b id="hud-total-essays">0</b></span>
+        </div>
+      </div>
+      <div class="sami-hud-right">
+        <span class="hud-sync-label" id="realm-sync-hint">ARCHIVE READY</span>
+        <span class="hud-diamond" aria-hidden="true">◈</span>
+      </div>
+    </div>
+
+    <!-- 中央「文化比较」风格星盘节点图 -->
+    <div class="sami-constellation">
+      <!-- 背景星盘几何细线 SVG -->
+      <svg class="astrolabe-svg" viewBox="0 0 1200 620" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+        <!-- 大星盘同心圆与八芒星几何 -->
+        <g stroke="rgba(215, 240, 244, 0.14)" fill="none" stroke-width="1">
+          <circle cx="430" cy="310" r="245"/>
+          <circle cx="430" cy="310" r="215" stroke-dasharray="3 6"/>
+          <circle cx="430" cy="310" r="145" stroke-opacity="0.7"/>
+          <circle cx="430" cy="310" r="56" stroke-opacity="0.6"/>
+          <polygon points="430,65 675,310 430,555 185,310"/>
+          <polygon points="257,137 603,137 603,483 257,483" stroke-opacity="0.55"/>
+          <line x1="430" y1="45" x2="430" y2="575" stroke-opacity="0.45"/>
+          <line x1="150" y1="310" x2="710" y2="310" stroke-opacity="0.45"/>
+          <line x1="230" y1="110" x2="630" y2="510" stroke-opacity="0.35"/>
+          <line x1="630" y1="110" x2="230" y2="510" stroke-opacity="0.35"/>
+        </g>
+
+        <!-- 节点连线（开始 → 工作学习 / 生活 → 右侧核心菱形碑） -->
+        <g class="constellation-links" stroke="rgba(220, 242, 246, 0.42)" stroke-width="1.3" fill="none">
+          <!-- 开始到两节点 -->
+          <line x1="165" y1="310" x2="380" y2="205"/>
+          <line x1="165" y1="310" x2="380" y2="415"/>
+          <!-- 两节点中间细连线 -->
+          <line x1="430" y1="245" x2="430" y2="375" stroke-dasharray="4 4" stroke-opacity="0.45"/>
+          <!-- 两节点到右侧大菱形 -->
+          <line x1="485" y1="205" x2="805" y2="205"/>
+          <line x1="485" y1="415" x2="805" y2="415"/>
+          <!-- 右侧水平极光射线 -->
+          <line x1="1015" y1="205" x2="1200" y2="205" stroke="rgba(94, 234, 212, 0.52)"/>
+          <line x1="1055" y1="310" x2="1200" y2="310" stroke="rgba(94, 234, 212, 0.72)"/>
+          <line x1="1015" y1="415" x2="1200" y2="415" stroke="rgba(94, 234, 212, 0.52)"/>
+        </g>
+
+        <!-- 连线上的萨米菱形结装饰 -->
+        <g fill="rgba(225, 246, 248, 0.8)">
+          <polygon points="755,205 762,199 769,205 762,211"/>
+          <polygon points="755,415 762,409 769,415 762,421"/>
+          <polygon points="158,310 165,303 172,310 165,317"/>
+        </g>
+      </svg>
+
+      <!-- 左侧「开始」起点标注 -->
+      <div class="node-origin" aria-hidden="true">
+        <span class="origin-label">开始</span>
+        <span class="origin-rune">ᛊᚨᛗᛁ</span>
       </div>
 
-      <div class="realm-steles">
-        <!-- 工作学习界碑（官方蓝板 · 歇息/罗德岛） -->
-        <button type="button" class="stele-card" data-realm="work" id="btn-enter-work" data-group="blue">
-          <span class="stele-corner tl" aria-hidden="true"></span>
-          <span class="stele-corner tr" aria-hidden="true"></span>
-          <span class="stele-corner bl" aria-hidden="true"></span>
-          <span class="stele-corner br" aria-hidden="true"></span>
-
-          <div class="stele-head">
-            <span class="stele-stars" aria-hidden="true">✦ ✶ ✦</span>
-            <span class="stele-tag">艾塔布局 · WORK &amp; STUDY</span>
+      <!-- 核心交互节点层（工作学习 / 生活） -->
+      <div class="realm-nodes-col">
+        <!-- 节点一：工作学习 -->
+        <button type="button" class="sami-node" data-realm="work" id="btn-enter-work" data-group="blue">
+          <div class="sami-node-frame octagon">
+            <img src="assets/foldartal-respite.png" alt="" class="sami-node-img">
           </div>
-
-          <div class="stele-emblem" aria-hidden="true">
-            <img src="assets/foldartal-respite.png" alt="" class="stele-official-img">
-          </div>
-
-          <div class="stele-body">
+          <div class="sami-node-info">
             <h2>工作学习</h2>
-            <p class="stele-verse">千秋一瞥风雪中，炽心越无垠</p>
-          </div>
-
-          <div class="stele-foot">
-            <div class="stele-counts">
+            <p class="node-stat">
               <span id="realm-stat-work-cards">0 枚密文</span>
-              <span class="sep">·</span>
+              <span>·</span>
               <span id="realm-stat-work-essays">0 条随笔</span>
-            </div>
-            <span class="stele-cta">▸ 宣告进入</span>
+            </p>
+            <p class="node-verse">千秋一瞥风雪中，炽心越无垠</p>
           </div>
         </button>
 
-        <!-- 生活界碑（官方绿板 · 树冠） -->
-        <button type="button" class="stele-card" data-realm="life" id="btn-enter-life" data-group="green">
-          <span class="stele-corner tl" aria-hidden="true"></span>
-          <span class="stele-corner tr" aria-hidden="true"></span>
-          <span class="stele-corner bl" aria-hidden="true"></span>
-          <span class="stele-corner br" aria-hidden="true"></span>
-
-          <div class="stele-head">
-            <span class="stele-stars" aria-hidden="true">✦ ✶ ✦</span>
-            <span class="stele-tag">法玛谋篇 · LIFE &amp; DAILY</span>
+        <!-- 节点二：生活 -->
+        <button type="button" class="sami-node" data-realm="life" id="btn-enter-life" data-group="green">
+          <div class="sami-node-frame octagon">
+            <img src="assets/foldartal-canopy.png" alt="" class="sami-node-img">
           </div>
-
-          <div class="stele-emblem" aria-hidden="true">
-            <img src="assets/foldartal-canopy.png" alt="" class="stele-official-img">
-          </div>
-
-          <div class="stele-body">
+          <div class="sami-node-info">
             <h2>生活</h2>
-            <p class="stele-verse">拣木拾枝寻荫庇，檐下无寒风</p>
-          </div>
-
-          <div class="stele-foot">
-            <div class="stele-counts">
+            <p class="node-stat">
               <span id="realm-stat-life-cards">0 枚密文</span>
-              <span class="sep">·</span>
+              <span>·</span>
               <span id="realm-stat-life-essays">0 条随笔</span>
-            </div>
-            <span class="stele-cta">▸ 宣告进入</span>
+            </p>
+            <p class="node-verse">拣木拾枝寻荫庇，檐下无寒风</p>
           </div>
         </button>
       </div>
 
-      <div class="realm-gate-footer">
-        <span id="realm-sync-hint">已连接云端档案</span>
+      <!-- 右侧巨型菱形终极节点（呼应图右侧「巨兽囤积的收藏」） -->
+      <div class="sami-monument" aria-hidden="true">
+        <div class="monument-diamond">
+          <div class="monument-rays"></div>
+          <div class="monument-core">
+            <img src="assets/foldartal-light.png" alt="" class="monument-core-img">
+          </div>
+        </div>
+        <div class="monument-caption">
+          <div class="monument-name">KINDRED 密文典藏 <span class="monument-badge">SYNC</span></div>
+          <div class="monument-desc">点击左侧「工作学习」或「生活」节点启程</div>
+        </div>
       </div>
+    </div>
+
+    <!-- 底部淡色卢恩刻文带 -->
+    <div class="sami-bottom-runes" aria-hidden="true">
+      ᚨ ᛖ ᛊ ᛏ ᚨ ᚱ · ᛃ ᛟ ᚲ ᛚ ᚢ ᛗ ᚨ ᚱ ᚲ ᚨ ᚱ · ᚲ ᚹ ᚨ ᛗ ᚨ
     </div>
   </div>
 
@@ -682,7 +727,7 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-  <script src="data.js?v=20261209-11"></script>
-  <script src="app.js?v=20261209-11"></script>
+  <script src="data.js?v=20261209-12"></script>
+  <script src="app.js?v=20261209-12"></script>
 </body>
 </html>
