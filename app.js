@@ -458,6 +458,232 @@
     }
   }
 
+  const imageBlobUrlCache = new Map();
+
+  function arrayBufferToBase64(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function compressImageBlob(file, maxDim = 1600, quality = 0.84) {
+    return new Promise((resolve, reject) => {
+      if (file.type === "image/gif" && file.size <= 3 * 1024 * 1024) {
+        resolve({ blob: file, ext: "gif" });
+        return;
+      }
+      const img = new Image();
+      const objUrl = URL.createObjectURL(file);
+      img.onload = () => {
+        URL.revokeObjectURL(objUrl);
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, width, height);
+
+        const preferPng = file.type === "image/png" && file.size <= 300 * 1024;
+        const targetMime = preferPng ? "image/png" : "image/webp";
+        canvas.toBlob((blob) => {
+          if (blob) {
+            const actualExt = blob.type === "image/png" ? "png" : (blob.type === "image/webp" ? "webp" : "jpg");
+            resolve({ blob, ext: actualExt });
+          } else {
+            canvas.toBlob((jpegBlob) => {
+              if (jpegBlob) resolve({ blob: jpegBlob, ext: "jpg" });
+              else reject(new Error("图片压缩失败"));
+            }, "image/jpeg", quality);
+          }
+        }, targetMime, quality);
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(objUrl);
+        reject(new Error("无法读取图片文件"));
+      };
+      img.src = objUrl;
+    });
+  }
+
+  async function uploadImageFile(file) {
+    if (!file || !file.type.startsWith("image/")) {
+      throw new Error("请选择有效的图片文件");
+    }
+    const maxDim = state.ghConfig ? 1600 : 1200;
+    const quality = state.ghConfig ? 0.84 : 0.78;
+    const { blob, ext } = await compressImageBlob(file, maxDim, quality);
+    const base64 = arrayBufferToBase64(await blob.arrayBuffer());
+
+    if (!state.ghConfig) {
+      return `data:${blob.type || "image/jpeg"};base64,${base64}`;
+    }
+
+    const cfg = state.ghConfig;
+    const filename = `img-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+    const repoPath = `images/${filename}`;
+    const encodedPath = repoPath.split("/").map(encodeURIComponent).join("/");
+    const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodedPath}`;
+
+    const res = await fetch(url, {
+      method: "PUT",
+      headers: {
+        ...getGhHeaders(cfg.token),
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        message: `chore(kindred): upload image ${filename}`,
+        content: base64,
+        branch: cfg.branch
+      })
+    });
+
+    if (!res.ok) {
+      throw new Error(`图片上传 GitHub 失败（HTTP ${res.status}）`);
+    }
+
+    // 预缓存本机 Blob URL，预览立即可见
+    imageBlobUrlCache.set(repoPath, URL.createObjectURL(blob));
+    return `gh-img://${repoPath}`;
+  }
+
+  function hydrateGitHubImages(container) {
+    if (!container) return;
+    const imgs = container.querySelectorAll("img[data-gh-img]");
+    if (!imgs.length) return;
+
+    imgs.forEach(async (img) => {
+      const repoPath = img.getAttribute("data-gh-img");
+      if (!repoPath) return;
+
+      if (imageBlobUrlCache.has(repoPath)) {
+        img.src = imageBlobUrlCache.get(repoPath);
+        img.classList.remove("md-image-loading");
+        return;
+      }
+
+      if (!state.ghConfig) {
+        img.replaceWith(createImgErrorEl("未连接 GitHub 仓库，无法加载云端图片"));
+        return;
+      }
+
+      try {
+        const cfg = state.ghConfig;
+        const encodedPath = repoPath.split("/").map(encodeURIComponent).join("/");
+        const url = `https://api.github.com/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${encodedPath}?ref=${encodeURIComponent(cfg.branch)}`;
+        const res = await fetch(url, {
+          method: "GET",
+          headers: {
+            "Accept": "application/vnd.github.raw+json",
+            "Authorization": `Bearer ${cfg.token}`,
+            "X-GitHub-Api-Version": "2022-11-28"
+          }
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const objUrl = URL.createObjectURL(blob);
+        imageBlobUrlCache.set(repoPath, objUrl);
+        img.src = objUrl;
+        img.classList.remove("md-image-loading");
+      } catch (err) {
+        console.error("Load private image failed:", repoPath, err);
+        img.replaceWith(createImgErrorEl("图片加载失败，请检查网络或刷新重试"));
+      }
+    });
+  }
+
+  function createImgErrorEl(text) {
+    const span = document.createElement("span");
+    span.className = "md-image-error";
+    span.textContent = text;
+    return span;
+  }
+
+  function insertTextAtCursor(textarea, text) {
+    const start = textarea.selectionStart ?? textarea.value.length;
+    const end = textarea.selectionEnd ?? textarea.value.length;
+    const before = textarea.value.slice(0, start);
+    const after = textarea.value.slice(end);
+    textarea.value = before + text + after;
+    const pos = start + text.length;
+    textarea.selectionStart = textarea.selectionEnd = pos;
+    textarea.focus();
+  }
+
+  async function handleImageFilesForTextarea(files, textarea) {
+    const imageFiles = Array.from(files || []).filter(f => f.type && f.type.startsWith("image/"));
+    if (!imageFiles.length) return;
+
+    showToast(`正在上传 ${imageFiles.length} 张图片...`);
+    let successCount = 0;
+
+    for (const file of imageFiles) {
+      try {
+        const imgUrl = await uploadImageFile(file);
+        const alt = (file.name || "图片").replace(/\.[^.]+$/, "").replace(/[\[\]]/g, "");
+        const needLeadingNewline = textarea.value && !textarea.value.endsWith("\n") && (textarea.selectionStart === textarea.value.length);
+        insertTextAtCursor(textarea, `${needLeadingNewline ? "\n" : ""}![${alt}](${imgUrl})\n`);
+        successCount++;
+      } catch (err) {
+        showToast(err.message || "图片上传失败");
+      }
+    }
+
+    if (successCount > 0) {
+      showToast(state.ghConfig ? `已上传 ${successCount} 张图片至云端` : `已插入 ${successCount} 张图片`);
+    }
+  }
+
+  function bindTextareaImageDropAndPaste(textarea) {
+    if (!textarea) return;
+    textarea.addEventListener("paste", (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const files = [];
+      for (const item of items) {
+        if (item.kind === "file" && item.type.startsWith("image/")) {
+          const f = item.getAsFile();
+          if (f) files.push(f);
+        }
+      }
+      if (files.length) {
+        e.preventDefault();
+        handleImageFilesForTextarea(files, textarea);
+      }
+    });
+
+    textarea.addEventListener("dragover", (e) => {
+      if (e.dataTransfer?.types?.includes("Files")) {
+        e.preventDefault();
+        textarea.classList.add("drag-over");
+      }
+    });
+
+    textarea.addEventListener("dragleave", () => {
+      textarea.classList.remove("drag-over");
+    });
+
+    textarea.addEventListener("drop", (e) => {
+      textarea.classList.remove("drag-over");
+      const files = e.dataTransfer?.files;
+      if (files && files.length) {
+        const hasImg = Array.from(files).some(f => f.type && f.type.startsWith("image/"));
+        if (hasImg) {
+          e.preventDefault();
+          handleImageFilesForTextarea(files, textarea);
+        }
+      }
+    });
+  }
+
   // ==================== 解锁屏控制 ====================
   function showAuthStatus(msg, isError = false) {
     if (!msg) {
@@ -625,6 +851,14 @@
     const formatInline = (raw) => {
       let s = escapeHtml(raw);
       s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+      // 图片（支持私有库 gh-img://、https 链接与 data:image）
+      s = s.replace(/!\[([^\]]*)\]\((gh-img:\/\/images\/[A-Za-z0-9._/-]+)\)/g, (_, alt, uri) => {
+        const repoPath = uri.slice("gh-img://".length);
+        return `<img data-gh-img="${repoPath}" alt="${alt}" class="md-image md-image-loading" loading="lazy">`;
+      });
+      s = s.replace(/!\[([^\]]*)\]\(((?:https?:\/\/[^\s)]+)|(?:data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=]+))\)/g,
+        '<img src="$2" alt="$1" class="md-image" loading="lazy">'
+      );
       s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
       s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
       s = s.replace(/\*([^*]+)\*/g, "<em>$1</em>");
@@ -848,6 +1082,7 @@
     essayTitleInput: document.getElementById("essay-title-input"),
     essayContentInput: document.getElementById("essay-content-input"),
     essayTagsInput: document.getElementById("essay-tags-input"),
+    essayImageInput: document.getElementById("essay-image-input"),
     moodSelector: document.getElementById("mood-selector"),
     btnPublishEssay: document.getElementById("btn-publish-essay"),
     essayMoodFilters: document.getElementById("essay-mood-filters"),
@@ -876,7 +1111,12 @@
     cardInputSummary: document.getElementById("card-input-summary"),
     cardInputTags: document.getElementById("card-input-tags"),
     cardInputContent: document.getElementById("card-input-content"),
+    cardImageInput: document.getElementById("card-image-input"),
     btnCancelCardEdit: document.getElementById("btn-cancel-card-edit"),
+
+    // 图片放大预览
+    imageLightbox: document.getElementById("image-lightbox"),
+    lightboxImg: document.getElementById("lightbox-img"),
 
     // 随笔编辑弹窗
     essayModal: document.getElementById("essay-modal"),
@@ -1219,6 +1459,7 @@
         </article>
       `;
     }).join("");
+    hydrateGitHubImages(els.essaysTimeline);
   }
 
   function renderAll() {
@@ -1290,6 +1531,7 @@
         els.cardReadSummary.classList.add("hidden");
       }
       els.cardReadContent.innerHTML = renderMarkdown(card.content);
+      hydrateGitHubImages(els.cardReadContent);
     }
 
     els.cardModal.classList.remove("hidden");
@@ -1877,6 +2119,33 @@
       }
     });
 
+    // 图片上传（按钮 + 粘贴 + 拖拽）与放大预览
+    els.cardImageInput.addEventListener("change", async (e) => {
+      await handleImageFilesForTextarea(e.target.files, els.cardInputContent);
+      e.target.value = "";
+    });
+    els.essayImageInput.addEventListener("change", async (e) => {
+      await handleImageFilesForTextarea(e.target.files, els.essayContentInput);
+      e.target.value = "";
+    });
+    bindTextareaImageDropAndPaste(els.cardInputContent);
+    bindTextareaImageDropAndPaste(els.essayContentInput);
+    bindTextareaImageDropAndPaste(els.editEssayContent);
+
+    document.addEventListener("click", (e) => {
+      const img = e.target.closest("img.md-image");
+      if (img && !img.classList.contains("md-image-loading") && img.src) {
+        els.lightboxImg.src = img.src;
+        els.lightboxImg.alt = img.alt || "图片预览";
+        els.imageLightbox.classList.remove("hidden");
+      }
+    });
+
+    els.imageLightbox.addEventListener("click", () => {
+      els.imageLightbox.classList.add("hidden");
+      els.lightboxImg.src = "";
+    });
+
     // 全局快捷键
     document.addEventListener("keydown", (e) => {
       const tag = document.activeElement?.tagName;
@@ -1886,6 +2155,11 @@
         e.preventDefault();
         els.globalSearch.focus();
       } else if (e.key === "Escape") {
+        if (!els.imageLightbox.classList.contains("hidden")) {
+          els.imageLightbox.classList.add("hidden");
+          els.lightboxImg.src = "";
+          return;
+        }
         if (!els.cardModal.classList.contains("hidden")) closeCardModal();
         if (!els.essayModal.classList.contains("hidden")) closeEssayModal();
         if (!els.dataModal.classList.contains("hidden")) els.dataModal.classList.add("hidden");

@@ -296,6 +296,10 @@
                 <button type="button" class="mood-chip" data-mood="日常"><span class="chip-rune">ᛒ</span> 日常</button>
               </div>
               <input type="text" id="essay-tags-input" class="composer-tags" placeholder="标签，逗号分隔（如：架构, 灵感）">
+              <label class="btn-secondary btn-sm upload-inline-btn" for="essay-image-input" title="上传图片（也支持直接粘贴或拖拽图片到正文）">
+                <span>🖼 插入图片</span>
+                <input type="file" id="essay-image-input" accept="image/*" multiple class="hidden">
+              </label>
             </div>
             <button class="btn-primary" id="btn-publish-essay">
               <span>发布随笔</span>
@@ -409,10 +413,16 @@
 
         <div class="form-group">
           <div class="label-with-hint">
-            <label for="card-input-content">密文正文（支持 Markdown）</label>
-            <span class="hint-text">支持 # 标题、**加粗**、`代码`、```代码块```、- 列表、> 引用</span>
+            <label for="card-input-content">密文正文（支持 Markdown 与图片）</label>
+            <div class="editor-toolbar">
+              <span class="hint-text">支持粘贴截图 / 拖拽图片</span>
+              <label class="btn-secondary btn-sm upload-inline-btn" for="card-image-input">
+                <span>🖼 上传图片</span>
+                <input type="file" id="card-image-input" accept="image/*" multiple class="hidden">
+              </label>
+            </div>
           </div>
-          <textarea id="card-input-content" rows="12" placeholder="记录背景、问题分析、解决方案或复盘总结..."></textarea>
+          <textarea id="card-input-content" rows="12" placeholder="记录背景、问题分析、解决方案或复盘总结...（可直接粘贴或拖入图片）"></textarea>
         </div>
 
         <div class="modal-footer">
@@ -517,6 +527,11 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- 图片放大预览层 -->
+  <div class="lightbox-backdrop hidden" id="image-lightbox" role="dialog" aria-modal="true" aria-label="图片放大预览">
+    <img id="lightbox-img" src="" alt="图片预览">
   </div>
 
   <!-- Toast 提示 -->

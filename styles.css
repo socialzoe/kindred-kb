@@ -1792,6 +1792,84 @@ button svg {
   margin: 1.3em 0;
 }
 
+.markdown-body img.md-image {
+  display: block;
+  max-width: 100%;
+  max-height: 460px;
+  width: auto;
+  height: auto;
+  margin: 0.9em 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  cursor: zoom-in;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.markdown-body img.md-image:hover {
+  box-shadow: var(--shadow-md);
+}
+
+.markdown-body img.md-image-loading {
+  min-width: 180px;
+  min-height: 110px;
+  background: var(--bg-subtle);
+  cursor: default;
+}
+
+.markdown-body .md-image-error {
+  display: inline-block;
+  margin: 0.6em 0;
+  padding: 6px 12px;
+  border-radius: var(--radius-xs);
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12.5px;
+}
+
+.editor-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.upload-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  user-select: none;
+}
+
+textarea.drag-over {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 3px var(--accent-soft) !important;
+  background: color-mix(in srgb, var(--accent-soft) 50%, var(--surface)) !important;
+}
+
+/* 图片放大预览层 */
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  background: rgba(8, 13, 19, 0.84);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  cursor: zoom-out;
+  animation: fadeIn 0.16s ease;
+}
+
+.lightbox-backdrop img {
+  max-width: 94vw;
+  max-height: 92vh;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-lg);
+  object-fit: contain;
+}
+
 /* ==================== Empty State ==================== */
 .empty-state {
   text-align: center;
