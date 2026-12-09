@@ -2172,10 +2172,10 @@ textarea.drag-over {
   overflow: hidden;
 }
 
-.modal-resizable {
-  width: min(790px, 94vw);
-  max-width: 96vw;
-  max-height: 94vh;
+.modal-panel.modal-resizable {
+  width: min(880px, 94vw);
+  max-width: 98vw;
+  max-height: 95vh;
   min-width: min(420px, 92vw);
   min-height: 360px;
 }
