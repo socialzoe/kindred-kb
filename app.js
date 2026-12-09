@@ -644,21 +644,185 @@
     }
   }
 
+  function htmlToMarkdown(html) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const body = doc.body;
+    if (!body) return null;
+
+    // 仅当剪贴板 HTML 确实包含富文本格式标签时才转换，避免误伤纯代码/原始 Markdown 粘贴
+    const hasRichTags = body.querySelector("h1, h2, h3, h4, h5, h6, strong, b, em, i, code, pre, ul, ol, li, blockquote, table");
+    if (!hasRichTags) return null;
+
+    // 移除不可见元素或装饰性 SVG 图标
+    body.querySelectorAll("script, style, svg, button").forEach(el => el.remove());
+
+    function walkChildren(el, ctx) {
+      let out = "";
+      el.childNodes.forEach(child => {
+        out += walkNode(child, ctx);
+      });
+      return out;
+    }
+
+    function walkNode(node, ctx) {
+      if (node.nodeType === Node.TEXT_NODE) {
+        if (ctx.inPre) return node.nodeValue || "";
+        return (node.nodeValue || "").replace(/\s+/g, " ");
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return "";
+
+      const tag = node.tagName.toLowerCase();
+
+      if (tag === "br") return "\n";
+      if (tag === "hr") return "\n\n---\n\n";
+
+      if (/^h[1-6]$/.test(tag)) {
+        const level = Math.min(3, Number(tag[1]));
+        const text = walkChildren(node, ctx).trim();
+        return text ? `\n\n${"#".repeat(level)} ${text}\n\n` : "";
+      }
+
+      if (tag === "pre") {
+        const codeEl = node.querySelector("code");
+        const langMatch = (codeEl?.className || "").match(/language-([\w-]+)/);
+        const lang = langMatch ? langMatch[1] : "";
+        const raw = (codeEl ? codeEl.textContent : node.textContent || "").replace(/\n$/, "");
+        return `\n\n\`\`\`${lang}\n${raw}\n\`\`\`\n\n`;
+      }
+
+      if (tag === "code") {
+        if (ctx.inPre) return node.textContent || "";
+        const txt = (node.textContent || "").trim();
+        return txt ? `\`${txt}\`` : "";
+      }
+
+      if (tag === "strong" || tag === "b") {
+        const raw = walkChildren(node, ctx);
+        const trimmed = raw.trim();
+        if (!trimmed) return "";
+        const lead = /^\s/.test(raw) ? " " : "";
+        const trail = /\s$/.test(raw) ? " " : "";
+        return `${lead}**${trimmed}**${trail}`;
+      }
+
+      if (tag === "em" || tag === "i") {
+        const raw = walkChildren(node, ctx);
+        const trimmed = raw.trim();
+        if (!trimmed) return "";
+        const lead = /^\s/.test(raw) ? " " : "";
+        const trail = /\s$/.test(raw) ? " " : "";
+        return `${lead}*${trimmed}*${trail}`;
+      }
+
+      if (tag === "del" || tag === "s") {
+        const trimmed = walkChildren(node, ctx).trim();
+        return trimmed ? `~~${trimmed}~~` : "";
+      }
+
+      if (tag === "a") {
+        const text = walkChildren(node, ctx).trim();
+        const href = node.getAttribute("href") || "";
+        if (!text) return "";
+        if (/^https?:\/\//i.test(href)) return `[${text}](${href})`;
+        // 本地 file:// 代码文件链接保留代码样式
+        if (/^file:\/\//i.test(href) && !text.startsWith("`")) return `\`${text}\``;
+        return text;
+      }
+
+      if (tag === "blockquote") {
+        const inner = walkChildren(node, ctx).trim();
+        if (!inner) return "";
+        const quoted = inner.split("\n").map(l => `> ${l.trim()}`).join("\n");
+        return `\n\n${quoted}\n\n`;
+      }
+
+      if (tag === "ul" || tag === "ol") {
+        const depth = ctx.listDepth || 0;
+        let idx = Number(node.getAttribute("start") || 1);
+        const lines = [];
+        Array.from(node.children).forEach(li => {
+          if (li.tagName.toLowerCase() !== "li") return;
+          const indent = "  ".repeat(depth);
+          const prefix = tag === "ol" ? `${idx++}. ` : "- ";
+
+          let mainText = "";
+          let nestedBlocks = "";
+          li.childNodes.forEach(child => {
+            if (child.nodeType === Node.ELEMENT_NODE && /^(ul|ol)$/i.test(child.tagName)) {
+              nestedBlocks += walkNode(child, { ...ctx, listDepth: depth + 1 });
+            } else {
+              mainText += walkNode(child, { ...ctx, listDepth: depth });
+            }
+          });
+
+          const cleanMain = mainText.replace(/\n+/g, " ").trim();
+          if (cleanMain) lines.push(`${indent}${prefix}${cleanMain}`);
+          if (nestedBlocks.trim()) lines.push(nestedBlocks.replace(/^\n+|\n+$/g, ""));
+        });
+        const joined = lines.join("\n");
+        return depth === 0 ? `\n\n${joined}\n\n` : `\n${joined}\n`;
+      }
+
+      if (tag === "table") {
+        const rows = Array.from(node.querySelectorAll("tr")).map(tr =>
+          Array.from(tr.children).map(cell =>
+            walkChildren(cell, ctx).replace(/\n+/g, " ").replace(/\|/g, "\\|").trim()
+          )
+        ).filter(r => r.length > 0);
+        if (!rows.length) return "";
+        const colCount = Math.max(...rows.map(r => r.length));
+        const padRow = (r) => `| ${Array.from({ length: colCount }, (_, i) => r[i] || "").join(" | ")} |`;
+        const sep = `| ${Array.from({ length: colCount }, () => "---").join(" | ")} |`;
+        const tableMd = [padRow(rows[0]), sep, ...rows.slice(1).map(padRow)].join("\n");
+        return `\n\n${tableMd}\n\n`;
+      }
+
+      if (tag === "p" || tag === "div" || tag === "section" || tag === "article") {
+        const inner = walkChildren(node, ctx).trim();
+        return inner ? `\n\n${inner}\n\n` : "";
+      }
+
+      return walkChildren(node, ctx);
+    }
+
+    const md = walkChildren(body, { inPre: false, listDepth: 0 })
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+
+    return md || null;
+  }
+
   function bindTextareaImageDropAndPaste(textarea) {
     if (!textarea) return;
     textarea.addEventListener("paste", (e) => {
       const items = e.clipboardData?.items;
-      if (!items) return;
-      const files = [];
-      for (const item of items) {
-        if (item.kind === "file" && item.type.startsWith("image/")) {
-          const f = item.getAsFile();
-          if (f) files.push(f);
+      if (items) {
+        const files = [];
+        for (const item of items) {
+          if (item.kind === "file" && item.type.startsWith("image/")) {
+            const f = item.getAsFile();
+            if (f) files.push(f);
+          }
+        }
+        if (files.length) {
+          e.preventDefault();
+          handleImageFilesForTextarea(files, textarea);
+          return;
         }
       }
-      if (files.length) {
-        e.preventDefault();
-        handleImageFilesForTextarea(files, textarea);
+
+      // 从 Antigravity / 网页 / 文档复制富文本时，自动转为保留层级和格式的 Markdown
+      const html = e.clipboardData?.getData("text/html");
+      const plain = e.clipboardData?.getData("text/plain") || "";
+      const looksLikeRawMarkdown = /(^|\n)\s*(#{1,6}\s+|```|[-*+]\s+\*\*|\d+\.\s+\*\*)/.test(plain);
+      if (html && !looksLikeRawMarkdown) {
+        const converted = htmlToMarkdown(html);
+        if (converted) {
+          e.preventDefault();
+          insertTextAtCursor(textarea, converted);
+          showToast("已自动保留排版并转为 Markdown");
+        }
       }
     });
 
@@ -984,13 +1148,14 @@
 
     const lines = text.split("\n");
     const html = [];
-    let inUl = false;
-    let inOl = false;
+    const listStack = []; // [{ type: 'ul'|'ol', indent: number }]
     let inQuote = false;
 
-    const closeLists = () => {
-      if (inUl) { html.push("</ul>"); inUl = false; }
-      if (inOl) { html.push("</ol>"); inOl = false; }
+    const closeListsTo = (targetLen = 0) => {
+      while (listStack.length > targetLen) {
+        const top = listStack.pop();
+        html.push(`</${top.type}>`);
+      }
     };
     const closeQuote = () => {
       if (inQuote) { html.push("</blockquote>"); inQuote = false; }
@@ -1014,19 +1179,27 @@
       return s;
     };
 
+    const parseTableRow = (line) => {
+      let s = line.trim();
+      if (s.startsWith("|")) s = s.slice(1);
+      if (s.endsWith("|")) s = s.slice(0, -1);
+      return s.split("|").map(cell => cell.trim());
+    };
+
     for (let i = 0; i < lines.length; i++) {
-      const trimmed = lines[i].trim();
+      const rawLine = lines[i];
+      const trimmed = rawLine.trim();
 
       const cbMatch = trimmed.match(/^\u0000CODEBLOCK_(\d+)\u0000$/);
       if (cbMatch) {
-        closeLists();
+        closeListsTo(0);
         closeQuote();
         html.push(codeBlocks[Number(cbMatch[1])]);
         continue;
       }
 
       if (!trimmed) {
-        closeLists();
+        closeListsTo(0);
         closeQuote();
         continue;
       }
@@ -1034,7 +1207,7 @@
       // 嵌入 HTML 块：@[文件名.html](gh-html://embeds/... 或 data:text/html;base64,...)
       const htmlEmbedMatch = trimmed.match(/^@\[([^\]]*)\]\((gh-html:\/\/embeds\/[A-Za-z0-9._/-]+|data:text\/html;base64,[A-Za-z0-9+/=]+)\)$/);
       if (htmlEmbedMatch) {
-        closeLists();
+        closeListsTo(0);
         closeQuote();
         const title = escapeHtml(htmlEmbedMatch[1] || "嵌入页面.html");
         const src = escapeHtml(htmlEmbedMatch[2]);
@@ -1053,24 +1226,42 @@
         continue;
       }
 
+      // Markdown 表格
+      if (trimmed.includes("|") && i + 1 < lines.length && /^\|?[\s:-]+\|[\s|:-]+$/.test(lines[i + 1].trim())) {
+        closeListsTo(0);
+        closeQuote();
+        const headers = parseTableRow(trimmed);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim().includes("|")) {
+          rows.push(parseTableRow(lines[i]));
+          i++;
+        }
+        i--;
+        const thead = `<thead><tr>${headers.map(h => `<th>${formatInline(h)}</th>`).join("")}</tr></thead>`;
+        const tbody = `<tbody>${rows.map(r => `<tr>${headers.map((_, idx) => `<td>${formatInline(r[idx] || "")}</td>`).join("")}</tr>`).join("")}</tbody>`;
+        html.push(`<div class="md-table-wrap"><table>${thead}${tbody}</table></div>`);
+        continue;
+      }
+
       if (/^([-*_]){3,}$/.test(trimmed)) {
-        closeLists();
+        closeListsTo(0);
         closeQuote();
         html.push("<hr>");
         continue;
       }
 
-      const headingMatch = trimmed.match(/^(#{1,3})\s+(.*)$/);
+      const headingMatch = trimmed.match(/^(#{1,4})\s+(.*)$/);
       if (headingMatch) {
-        closeLists();
+        closeListsTo(0);
         closeQuote();
-        const level = headingMatch[1].length;
+        const level = Math.min(3, headingMatch[1].length);
         html.push(`<h${level}>${formatInline(headingMatch[2])}</h${level}>`);
         continue;
       }
 
       if (trimmed.startsWith("> ")) {
-        closeLists();
+        closeListsTo(0);
         if (!inQuote) {
           html.push("<blockquote>");
           inQuote = true;
@@ -1081,27 +1272,37 @@
         closeQuote();
       }
 
-      const ulMatch = trimmed.match(/^[-*+]\s+(.*)$/);
-      if (ulMatch) {
-        if (inOl) { html.push("</ol>"); inOl = false; }
-        if (!inUl) { html.push("<ul>"); inUl = true; }
-        html.push(`<li>${formatInline(ulMatch[1])}</li>`);
+      // 支持多级缩进嵌套的有序/无序列表
+      const indent = rawLine.replace(/\t/g, "  ").match(/^(\s*)/)[1].length;
+      const ulMatch = trimmed.match(/^[-*+•]\s+(.*)$/);
+      const olMatch = trimmed.match(/^(\d+)\.\s+(.*)$/);
+      if (ulMatch || olMatch) {
+        const listType = olMatch ? "ol" : "ul";
+        const contentText = olMatch ? olMatch[2] : ulMatch[1];
+
+        while (listStack.length > 0 && indent < listStack[listStack.length - 1].indent) {
+          const popped = listStack.pop();
+          html.push(`</${popped.type}>`);
+        }
+
+        const top = listStack[listStack.length - 1];
+        if (!top || indent > top.indent) {
+          html.push(`<${listType}>`);
+          listStack.push({ type: listType, indent });
+        } else if (top.type !== listType) {
+          html.push(`</${top.type}><${listType}>`);
+          listStack[listStack.length - 1] = { type: listType, indent };
+        }
+
+        html.push(`<li>${formatInline(contentText)}</li>`);
         continue;
       }
 
-      const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
-      if (olMatch) {
-        if (inUl) { html.push("</ul>"); inUl = false; }
-        if (!inOl) { html.push("<ol>"); inOl = true; }
-        html.push(`<li>${formatInline(olMatch[1])}</li>`);
-        continue;
-      }
-
-      closeLists();
+      closeListsTo(0);
       html.push(`<p>${formatInline(trimmed)}</p>`);
     }
 
-    closeLists();
+    closeListsTo(0);
     closeQuote();
     return html.join("\n");
   }
