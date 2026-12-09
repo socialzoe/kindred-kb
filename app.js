@@ -4,6 +4,7 @@
   const STORAGE_KEY = "kindred_kb_data_v1";
   const THEME_KEY = "kindred_kb_theme_v2";
   const VIEW_MODE_KEY = "kindred_kb_view_mode_v1";
+  const MODAL_SIZE_KEY = "kindred_kb_modal_size_v1";
   const GH_CONFIG_KEY = "kindred_kb_gh_config_v1";
   const GH_SHA_KEY = "kindred_kb_gh_sha_v1";
   const IS_LOCAL_HOST =
@@ -1463,7 +1464,7 @@
 
     // 卡片弹窗
     cardModal: document.getElementById("card-modal"),
-    cardModalPanel: document.querySelector("#card-modal .modal-panel"),
+    cardModalPanel: document.getElementById("card-modal-panel"),
     cardModalModeBadge: document.getElementById("card-modal-mode-badge"),
     cardModalTitle: document.getElementById("card-modal-title"),
     btnToggleCardEdit: document.getElementById("btn-toggle-card-edit"),
@@ -1494,6 +1495,19 @@
     htmlPreviewFrame: document.getElementById("html-preview-frame"),
     btnHtmlPreviewNewtab: document.getElementById("btn-html-preview-newtab"),
     btnCloseHtmlPreview: document.getElementById("btn-close-html-preview"),
+
+    // 划词批注
+    selectionAnnotBtn: document.getElementById("selection-annot-btn"),
+    annotationEditor: document.getElementById("annotation-editor"),
+    annotationEditorQuote: document.getElementById("annotation-editor-quote"),
+    annotationEditorInput: document.getElementById("annotation-editor-input"),
+    btnCancelAnnotation: document.getElementById("btn-cancel-annotation"),
+    btnSaveAnnotation: document.getElementById("btn-save-annotation"),
+    annotationTooltip: document.getElementById("annotation-tooltip"),
+    annotationTooltipBody: document.getElementById("annotation-tooltip-body"),
+    annotationTooltipTime: document.getElementById("annotation-tooltip-time"),
+    btnEditAnnotation: document.getElementById("btn-edit-annotation"),
+    btnDeleteAnnotation: document.getElementById("btn-delete-annotation"),
 
     // 随笔编辑弹窗
     essayModal: document.getElementById("essay-modal"),
@@ -1909,18 +1923,289 @@
         els.cardReadSummary.classList.add("hidden");
       }
       els.cardReadContent.innerHTML = renderMarkdown(card.content);
+      applyCardAnnotations(els.cardReadContent, card.annotations || []);
       hydrateGitHubImages(els.cardReadContent);
       hydrateGitHubEmbeds(els.cardReadContent);
     }
 
+    restoreCardModalSize();
+    hideAllAnnotationOverlays();
     els.cardModal.classList.remove("hidden");
   }
 
   function closeCardModal() {
+    hideAllAnnotationOverlays();
     els.cardModal.classList.add("hidden");
     state.activeCardId = null;
     state.isEditingCard = false;
     state.promotingEssayId = null;
+  }
+
+  // ==================== 密文板弹窗拖动缩放 ====================
+  function restoreCardModalSize() {
+    if (!els.cardModalPanel) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(MODAL_SIZE_KEY) || "null");
+      if (saved && saved.width) {
+        els.cardModalPanel.style.width = `${Math.min(saved.width, Math.floor(window.innerWidth * 0.96))}px`;
+      }
+      if (saved && saved.height) {
+        els.cardModalPanel.style.height = `${Math.min(saved.height, Math.floor(window.innerHeight * 0.94))}px`;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  function initCardModalResize() {
+    const panel = els.cardModalPanel;
+    if (!panel) return;
+    const handles = panel.querySelectorAll(".resize-handle");
+    let resizing = null;
+
+    handles.forEach(handle => {
+      handle.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const dir = handle.dataset.resize;
+        const rect = panel.getBoundingClientRect();
+        resizing = {
+          dir,
+          startX: e.clientX,
+          startY: e.clientY,
+          startW: rect.width,
+          startH: rect.height
+        };
+        handle.setPointerCapture(e.pointerId);
+        document.body.style.userSelect = "none";
+      });
+
+      handle.addEventListener("pointermove", (e) => {
+        if (!resizing) return;
+        const dx = e.clientX - resizing.startX;
+        const dy = e.clientY - resizing.startY;
+        const minW = Math.min(420, window.innerWidth * 0.9);
+        const maxW = window.innerWidth * 0.96;
+        const minH = 360;
+        const maxH = window.innerHeight * 0.94;
+
+        // 弹窗居中显示，单侧拖动乘以 2 让边缘紧跟鼠标指针
+        if (resizing.dir === "e" || resizing.dir === "se") {
+          const nextW = Math.max(minW, Math.min(maxW, Math.round(resizing.startW + dx * 2)));
+          panel.style.width = `${nextW}px`;
+        }
+        if (resizing.dir === "s" || resizing.dir === "se") {
+          const nextH = Math.max(minH, Math.min(maxH, Math.round(resizing.startH + dy * 2)));
+          panel.style.height = `${nextH}px`;
+        }
+      });
+
+      const finishResize = () => {
+        if (!resizing) return;
+        resizing = null;
+        document.body.style.userSelect = "";
+        const rect = panel.getBoundingClientRect();
+        localStorage.setItem(MODAL_SIZE_KEY, JSON.stringify({
+          width: Math.round(rect.width),
+          height: Math.round(rect.height)
+        }));
+      };
+
+      handle.addEventListener("pointerup", finishResize);
+      handle.addEventListener("pointercancel", finishResize);
+
+      if (handle.dataset.resize === "se") {
+        handle.addEventListener("dblclick", () => {
+          panel.style.width = "";
+          panel.style.height = "";
+          localStorage.removeItem(MODAL_SIZE_KEY);
+          showToast("已恢复默认窗口大小");
+        });
+      }
+    });
+  }
+
+  // ==================== 划词批注 & 悬停显示 ====================
+  let pendingAnnotation = null; // { mode: 'create'|'edit', annId?, quote, rect }
+  let activeTooltipAnnId = null;
+  let tooltipHideTimer = null;
+
+  function hideSelectionBtn() {
+    els.selectionAnnotBtn.classList.add("hidden");
+  }
+
+  function hideAnnotationEditor() {
+    els.annotationEditor.classList.add("hidden");
+    pendingAnnotation = null;
+  }
+
+  function hideAnnotationTooltip() {
+    clearTimeout(tooltipHideTimer);
+    els.annotationTooltip.classList.add("hidden");
+    activeTooltipAnnId = null;
+  }
+
+  function hideAllAnnotationOverlays() {
+    hideSelectionBtn();
+    hideAnnotationEditor();
+    hideAnnotationTooltip();
+  }
+
+  function positionFloatingEl(el, anchorRect, preferAbove = true) {
+    el.classList.remove("hidden");
+    const elRect = el.getBoundingClientRect();
+    const pad = 10;
+
+    let left = anchorRect.left + anchorRect.width / 2 - elRect.width / 2;
+    left = Math.max(pad, Math.min(window.innerWidth - elRect.width - pad, left));
+
+    let top = preferAbove ? (anchorRect.top - elRect.height - 8) : (anchorRect.bottom + 8);
+    if (preferAbove && top < pad) {
+      top = anchorRect.bottom + 8;
+    }
+    if (top + elRect.height > window.innerHeight - pad) {
+      top = Math.max(pad, window.innerHeight - elRect.height - pad);
+    }
+
+    el.style.left = `${Math.round(left)}px`;
+    el.style.top = `${Math.round(top)}px`;
+  }
+
+  function applyCardAnnotations(container, annotations) {
+    if (!container || !Array.isArray(annotations) || !annotations.length) return;
+
+    annotations.forEach(ann => {
+      const quote = String(ann?.quote || "").trim();
+      if (!quote) return;
+
+      // 收集尚未被标记的纯文本节点
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
+          if (node.parentElement?.closest("mark.md-annotation, .md-html-embed")) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+
+      const nodes = [];
+      let fullText = "";
+      let cur;
+      while ((cur = walker.nextNode())) {
+        const start = fullText.length;
+        fullText += cur.nodeValue;
+        nodes.push({ node: cur, start, end: fullText.length });
+      }
+
+      const matchIdx = fullText.indexOf(quote);
+      if (matchIdx === -1) return;
+      const matchEnd = matchIdx + quote.length;
+
+      // 逆序包裹，避免拆分节点影响后续偏移量
+      for (let i = nodes.length - 1; i >= 0; i--) {
+        const item = nodes[i];
+        if (item.end <= matchIdx || item.start >= matchEnd) continue;
+
+        const sliceStart = Math.max(0, matchIdx - item.start);
+        const sliceEnd = Math.min(item.node.nodeValue.length, matchEnd - item.start);
+        if (sliceStart >= sliceEnd) continue;
+
+        const targetNode = sliceStart > 0 ? item.node.splitText(sliceStart) : item.node;
+        if (sliceEnd - sliceStart < targetNode.nodeValue.length) {
+          targetNode.splitText(sliceEnd - sliceStart);
+        }
+
+        const mark = document.createElement("mark");
+        mark.className = "md-annotation";
+        mark.dataset.annId = ann.id;
+        mark.tabIndex = 0;
+        targetNode.parentNode.insertBefore(mark, targetNode);
+        mark.appendChild(targetNode);
+      }
+    });
+  }
+
+  function getActiveCard() {
+    if (!state.activeCardId) return null;
+    return state.data.cards.find(c => c.id === state.activeCardId) || null;
+  }
+
+  function refreshActiveCardAnnotationsView() {
+    const card = getActiveCard();
+    if (!card || state.isEditingCard) return;
+    els.cardReadContent.innerHTML = renderMarkdown(card.content);
+    applyCardAnnotations(els.cardReadContent, card.annotations || []);
+    hydrateGitHubImages(els.cardReadContent);
+    hydrateGitHubEmbeds(els.cardReadContent);
+  }
+
+  function openAnnotationEditorPopover(payload) {
+    pendingAnnotation = payload;
+    hideSelectionBtn();
+    hideAnnotationTooltip();
+    els.annotationEditorQuote.textContent = `「${payload.quote}」`;
+    els.annotationEditorInput.value = payload.initialNote || "";
+    positionFloatingEl(els.annotationEditor, payload.rect, false);
+    setTimeout(() => els.annotationEditorInput.focus(), 20);
+  }
+
+  function handleSaveAnnotation() {
+    if (!pendingAnnotation) return;
+    const card = getActiveCard();
+    if (!card) return;
+    const note = els.annotationEditorInput.value.trim();
+    if (!note) {
+      showToast("请填写批注内容");
+      els.annotationEditorInput.focus();
+      return;
+    }
+
+    if (!Array.isArray(card.annotations)) card.annotations = [];
+    const now = new Date().toISOString();
+
+    if (pendingAnnotation.mode === "edit" && pendingAnnotation.annId) {
+      const idx = card.annotations.findIndex(a => a.id === pendingAnnotation.annId);
+      if (idx !== -1) {
+        card.annotations[idx] = { ...card.annotations[idx], note, updatedAt: now };
+      }
+      showToast("批注已更新");
+    } else {
+      card.annotations.push({
+        id: generateId("ann"),
+        quote: pendingAnnotation.quote,
+        note,
+        createdAt: now
+      });
+      showToast("已添加批注，悬停高亮文字即可查看");
+    }
+
+    card.updatedAt = now;
+    saveData();
+    hideAnnotationEditor();
+    window.getSelection()?.removeAllRanges();
+    refreshActiveCardAnnotationsView();
+  }
+
+  function showAnnotationTooltipForMark(markEl) {
+    const annId = markEl?.dataset?.annId;
+    const card = getActiveCard();
+    if (!annId || !card || !Array.isArray(card.annotations)) return;
+    const ann = card.annotations.find(a => a.id === annId);
+    if (!ann) return;
+
+    clearTimeout(tooltipHideTimer);
+    activeTooltipAnnId = annId;
+    els.annotationTooltipBody.textContent = ann.note;
+    els.annotationTooltipTime.textContent = formatDate(ann.updatedAt || ann.createdAt, true);
+    positionFloatingEl(els.annotationTooltip, markEl.getBoundingClientRect(), true);
+  }
+
+  function scheduleHideAnnotationTooltip() {
+    clearTimeout(tooltipHideTimer);
+    tooltipHideTimer = setTimeout(() => {
+      hideAnnotationTooltip();
+    }, 180);
   }
 
   function handleSaveCard(e) {
@@ -2558,6 +2843,120 @@
       }
     });
 
+    // 划词批注与悬停查看事件
+    const checkSelectionForAnnotation = () => {
+      if (els.cardModal.classList.contains("hidden") || state.isEditingCard) {
+        hideSelectionBtn();
+        return;
+      }
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+        hideSelectionBtn();
+        return;
+      }
+      const range = sel.getRangeAt(0);
+      if (!els.cardReadContent.contains(range.commonAncestorContainer)) {
+        hideSelectionBtn();
+        return;
+      }
+      const quote = sel.toString().trim();
+      if (!quote || quote.length > 300) {
+        hideSelectionBtn();
+        return;
+      }
+      const rect = range.getBoundingClientRect();
+      if (!rect || (rect.width === 0 && rect.height === 0)) {
+        hideSelectionBtn();
+        return;
+      }
+      pendingAnnotation = { mode: "create", quote, rect };
+      positionFloatingEl(els.selectionAnnotBtn, rect, true);
+    };
+
+    els.cardReadView.addEventListener("mouseup", () => setTimeout(checkSelectionForAnnotation, 10));
+    els.cardReadView.addEventListener("keyup", () => setTimeout(checkSelectionForAnnotation, 10));
+    els.cardReadView.addEventListener("scroll", () => {
+      hideSelectionBtn();
+      hideAnnotationTooltip();
+    });
+
+    els.selectionAnnotBtn.addEventListener("mousedown", (e) => {
+      e.preventDefault(); // 防止点击按钮时清空文本选区
+    });
+    els.selectionAnnotBtn.addEventListener("click", () => {
+      if (!pendingAnnotation) return;
+      openAnnotationEditorPopover(pendingAnnotation);
+    });
+
+    els.btnCancelAnnotation.addEventListener("click", hideAnnotationEditor);
+    els.btnSaveAnnotation.addEventListener("click", handleSaveAnnotation);
+    els.annotationEditorInput.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        handleSaveAnnotation();
+      }
+    });
+
+    // 悬停高亮批注显示提示卡
+    els.cardReadContent.addEventListener("mouseover", (e) => {
+      const mark = e.target.closest("mark.md-annotation");
+      if (mark && els.annotationEditor.classList.contains("hidden")) {
+        showAnnotationTooltipForMark(mark);
+      }
+    });
+    els.cardReadContent.addEventListener("mouseout", (e) => {
+      const mark = e.target.closest("mark.md-annotation");
+      if (mark) {
+        scheduleHideAnnotationTooltip();
+      }
+    });
+    els.cardReadContent.addEventListener("click", (e) => {
+      const mark = e.target.closest("mark.md-annotation");
+      if (mark) {
+        e.stopPropagation();
+        showAnnotationTooltipForMark(mark);
+      }
+    });
+
+    els.annotationTooltip.addEventListener("mouseenter", () => clearTimeout(tooltipHideTimer));
+    els.annotationTooltip.addEventListener("mouseleave", scheduleHideAnnotationTooltip);
+
+    els.btnEditAnnotation.addEventListener("click", () => {
+      const card = getActiveCard();
+      const ann = card?.annotations?.find(a => a.id === activeTooltipAnnId);
+      if (!ann) return;
+      const rect = els.annotationTooltip.getBoundingClientRect();
+      openAnnotationEditorPopover({
+        mode: "edit",
+        annId: ann.id,
+        quote: ann.quote,
+        initialNote: ann.note,
+        rect
+      });
+    });
+
+    els.btnDeleteAnnotation.addEventListener("click", () => {
+      const card = getActiveCard();
+      if (!card || !Array.isArray(card.annotations) || !activeTooltipAnnId) return;
+      card.annotations = card.annotations.filter(a => a.id !== activeTooltipAnnId);
+      card.updatedAt = new Date().toISOString();
+      saveData();
+      hideAnnotationTooltip();
+      refreshActiveCardAnnotationsView();
+      showToast("已删除该条批注");
+    });
+
+    document.addEventListener("mousedown", (e) => {
+      if (!els.selectionAnnotBtn.contains(e.target) && !els.cardReadContent.contains(e.target)) {
+        hideSelectionBtn();
+      }
+      if (!els.annotationEditor.classList.contains("hidden") &&
+          !els.annotationEditor.contains(e.target) &&
+          !els.selectionAnnotBtn.contains(e.target)) {
+        hideAnnotationEditor();
+      }
+    });
+
     // 全局快捷键
     document.addEventListener("keydown", (e) => {
       const tag = document.activeElement?.tagName;
@@ -2567,6 +2966,10 @@
         e.preventDefault();
         els.globalSearch.focus();
       } else if (e.key === "Escape") {
+        if (!els.annotationEditor.classList.contains("hidden")) {
+          hideAnnotationEditor();
+          return;
+        }
         if (!els.htmlPreviewModal.classList.contains("hidden")) {
           closeHtmlPreviewModal();
           return;
@@ -2586,6 +2989,7 @@
   // ==================== 启动 ====================
   initTheme();
   initSnowCanvas();
+  initCardModalResize();
   bindEvents();
   renderAll();
   bootstrapAuth();

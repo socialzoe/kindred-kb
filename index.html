@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KINDRED · 银凇密文知识库</title>
-  <link rel="stylesheet" href="styles.css?v=20261209-5">
+  <link rel="stylesheet" href="styles.css?v=20261209-6">
 </head>
 <body>
   <!-- 极北风雪微粒层 -->
@@ -340,7 +340,11 @@
 
   <!-- ==================== 知识卡片 查看/编辑 弹窗 ==================== -->
   <div class="modal-backdrop hidden" id="card-modal" role="dialog" aria-modal="true" aria-labelledby="card-modal-title">
-    <div class="modal-panel modal-lg">
+    <div class="modal-panel modal-lg modal-resizable" id="card-modal-panel">
+      <!-- 拖动调节大小手柄 -->
+      <div class="resize-handle resize-handle-e" data-resize="e" title="左右拖动调节宽度" aria-hidden="true"></div>
+      <div class="resize-handle resize-handle-s" data-resize="s" title="上下拖动调节高度" aria-hidden="true"></div>
+      <div class="resize-handle resize-handle-se" data-resize="se" title="拖动调节窗口大小（双击恢复默认）" aria-hidden="true"></div>
       <div class="modal-header">
         <div class="modal-header-left">
           <span class="modal-badge" id="card-modal-mode-badge">密文阅览</span>
@@ -557,10 +561,33 @@
     </div>
   </div>
 
+  <!-- 划词批注：浮动按钮 / 批注输入框 / 悬停提示卡 -->
+  <button type="button" class="selection-annot-btn hidden" id="selection-annot-btn">✎ 写批注</button>
+
+  <div class="annotation-editor hidden" id="annotation-editor" role="dialog" aria-label="编写批注">
+    <div class="annotation-editor-quote" id="annotation-editor-quote"></div>
+    <textarea id="annotation-editor-input" rows="3" placeholder="写下这段文字的批注或理解... (Ctrl + Enter 保存)"></textarea>
+    <div class="annotation-editor-actions">
+      <button type="button" class="btn-ghost btn-sm" id="btn-cancel-annotation">取消</button>
+      <button type="button" class="btn-primary btn-sm" id="btn-save-annotation">保存批注</button>
+    </div>
+  </div>
+
+  <div class="annotation-tooltip hidden" id="annotation-tooltip" role="tooltip">
+    <div class="annotation-tooltip-body" id="annotation-tooltip-body"></div>
+    <div class="annotation-tooltip-foot">
+      <span class="annotation-tooltip-time" id="annotation-tooltip-time"></span>
+      <div class="annotation-tooltip-actions">
+        <button type="button" class="md-html-btn" id="btn-edit-annotation">编辑</button>
+        <button type="button" class="md-html-btn danger-text" id="btn-delete-annotation">删除</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast 提示 -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script src="data.js?v=20261209-5"></script>
-  <script src="app.js?v=20261209-5"></script>
+  <script src="data.js?v=20261209-6"></script>
+  <script src="app.js?v=20261209-6"></script>
 </body>
 </html>
