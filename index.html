@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KINDRED · 银凇密文知识库</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="styles.css?v=20261209-12">
+  <link rel="stylesheet" href="styles.css?v=20261210-1">
 </head>
 <body>
   <!-- 极北风雪微粒层 -->
@@ -344,6 +344,11 @@
             <span>返回密文堆叠总览</span>
           </button>
           <div class="breadcrumb-current" id="breadcrumb-current"></div>
+          <div class="scope-tabs" id="scope-tabs" role="tablist" aria-label="知识类型筛选">
+            <button type="button" class="scope-tab active" data-scope="all">全部</button>
+            <button type="button" class="scope-tab" data-scope="general">✦ 通用知识</button>
+            <button type="button" class="scope-tab" data-scope="project">⚙ 工程知识</button>
+          </div>
           <button class="btn-secondary btn-sm" id="btn-new-card-in-cat">+ 在此堆叠新增卡片</button>
         </div>
 
@@ -549,6 +554,13 @@
             <input type="text" id="card-input-summary" placeholder="提炼核心结论，便于在堆叠封面一眼识别">
           </div>
           <div class="form-group flex-1">
+            <label for="card-input-scope">知识属性 *</label>
+            <select id="card-input-scope" class="select-input full-width">
+              <option value="general">✦ 通用知识（总结经验）</option>
+              <option value="project">⚙ 工程知识（当前工程）</option>
+            </select>
+          </div>
+          <div class="form-group flex-1">
             <label for="card-input-tags">标签（逗号分隔）</label>
             <input type="text" id="card-input-tags" placeholder="例如：性能优化, 前端, 复盘">
           </div>
@@ -727,7 +739,7 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-  <script src="data.js?v=20261209-12"></script>
-  <script src="app.js?v=20261209-12"></script>
+  <script src="data.js?v=20261210-1"></script>
+  <script src="app.js?v=20261210-1"></script>
 </body>
 </html>

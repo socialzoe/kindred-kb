@@ -67,6 +67,16 @@
     life: "生活"
   };
 
+  const SCOPE_LABEL = {
+    general: "通用知识",
+    project: "工程知识"
+  };
+
+  function inferCardScope(card) {
+    if (card && (card.scope === "general" || card.scope === "project")) return card.scope;
+    return "general";
+  }
+
   // 萨米密文板宣告祝词池（源自 PRTS 探索者的银凇止境/密文板研究 + 官方密文板原图）
   const FOLDARTAL_COUPLETS = {
     work: [
@@ -120,6 +130,7 @@
     view: "knowledge", // 'knowledge' | 'essays'
     viewMode: localStorage.getItem(VIEW_MODE_KEY) === "grid" ? "grid" : "stack",
     expandedCategory: null, // 堆叠模式下展开的分类名
+    selectedScope: "all", // 'all' | 'general' | 'project'
     search: "",
     selectedCategory: "全部",
     onlyPinned: false,
@@ -144,7 +155,8 @@
     const deleted = src.deletedIds && typeof src.deletedIds === "object" ? src.deletedIds : {};
     const cards = (Array.isArray(src.cards) ? src.cards : []).map(c => ({
       ...c,
-      domain: inferCardDomain(c)
+      domain: inferCardDomain(c),
+      scope: inferCardScope(c)
     }));
     const essays = (Array.isArray(src.essays) ? src.essays : []).map(e => ({
       ...e,
@@ -1074,6 +1086,7 @@
     state.domain = domain === "life" ? "life" : "work";
     state.selectedCategory = "全部";
     state.expandedCategory = null;
+    state.selectedScope = "all";
     els.realmGate.classList.add("hidden");
     els.authGate.classList.add("hidden");
     els.appShell.classList.remove("locked");
@@ -1591,6 +1604,7 @@
     stackBreadcrumb: document.getElementById("stack-breadcrumb"),
     btnBackToStacks: document.getElementById("btn-back-to-stacks"),
     breadcrumbCurrent: document.getElementById("breadcrumb-current"),
+    scopeTabs: document.getElementById("scope-tabs"),
     btnNewCardInCat: document.getElementById("btn-new-card-in-cat"),
     stacksGrid: document.getElementById("stacks-grid"),
     cardsGrid: document.getElementById("cards-grid"),
@@ -1636,6 +1650,7 @@
     cardInputTitle: document.getElementById("card-input-title"),
     cardInputDomain: document.getElementById("card-input-domain"),
     cardInputCategory: document.getElementById("card-input-category"),
+    cardInputScope: document.getElementById("card-input-scope"),
     cardInputSummary: document.getElementById("card-input-summary"),
     cardInputTags: document.getElementById("card-input-tags"),
     cardInputContent: document.getElementById("card-input-content"),
@@ -1851,6 +1866,8 @@
       `).join("");
 
       const stars = items.length >= 3 ? "✶" : (items.length === 2 ? "✦✦" : "✦");
+      const generalCount = items.filter(c => inferCardScope(c) === "general").length;
+      const projectCount = items.length - generalCount;
       const layer2 = items.length >= 3 ? `<div class="stack-layer stack-layer-2" aria-hidden="true"></div>` : "";
       const layer1 = items.length >= 2 ? `<div class="stack-layer stack-layer-1" aria-hidden="true"></div>` : "";
 
@@ -1868,7 +1885,7 @@
             <p class="stack-lead-summary">${escapeHtml(leadSummary)}</p>
             <ul class="stack-preview-list">${previewHtml}</ul>
             <div class="stack-foot">
-              <span>最近刻录 ${formatDate(lead.updatedAt || lead.createdAt)}</span>
+              <span class="stack-scope-meta">通用 ${generalCount} · 工程 ${projectCount}</span>
               <span class="stack-open-hint">展开堆叠 →</span>
             </div>
           </div>
@@ -1877,30 +1894,62 @@
     }).join("");
   }
 
-  function renderFlatCards(cards) {
-    els.cardsGrid.innerHTML = cards.map(card => {
-      const cat = card.category || "未分类";
-      const group = getCategoryGroup(cat);
-      const summary = card.summary || stripMarkdown(card.content).slice(0, 110) || "暂无摘要";
-      const tagsHtml = (card.tags || []).slice(0, 3).map(t => `<span class="tag">#${escapeHtml(t)}</span>`).join("");
-      const pinHtml = card.pinned ? `<span class="card-pin-badge">✦ 置顶</span>` : "";
+  function renderSingleCardHtml(card) {
+    const cat = card.category || "未分类";
+    const group = getCategoryGroup(cat);
+    const scope = inferCardScope(card);
+    const scopeLabel = scope === "project" ? "⚙ 工程知识" : "✦ 通用知识";
+    const summary = card.summary || stripMarkdown(card.content).slice(0, 110) || "暂无摘要";
+    const tagsHtml = (card.tags || []).slice(0, 3).map(t => `<span class="tag">#${escapeHtml(t)}</span>`).join("");
+    const pinHtml = card.pinned ? `<span class="card-pin-badge">✦ 置顶</span>` : "";
 
-      return `
-        <article class="knowledge-card ${card.pinned ? "pinned" : ""}" data-card-id="${escapeHtml(card.id)}" data-group="${group.key}" tabindex="0">
-          <span class="card-watermark" aria-hidden="true">${group.rune}</span>
-          <div class="card-top">
-            <span class="card-category"><span>${group.rune}</span><span>${escapeHtml(cat)}</span></span>
+    return `
+      <article class="knowledge-card ${card.pinned ? "pinned" : ""}" data-card-id="${escapeHtml(card.id)}" data-group="${group.key}" tabindex="0">
+        <span class="card-watermark" aria-hidden="true">${group.rune}</span>
+        <div class="card-top">
+          <span class="card-category"><span>${group.rune}</span><span>${escapeHtml(cat)}</span></span>
+          <div class="card-top-right">
+            <span class="card-scope-badge scope-${scope}">${scopeLabel}</span>
             ${pinHtml}
           </div>
-          <h3 class="card-title">${escapeHtml(card.title)}</h3>
-          <p class="card-summary">${escapeHtml(summary)}</p>
-          <div class="card-footer">
-            <div class="card-tags">${tagsHtml}</div>
-            <span class="card-date">${formatDate(card.updatedAt || card.createdAt)}</span>
-          </div>
-        </article>
-      `;
-    }).join("");
+        </div>
+        <h3 class="card-title">${escapeHtml(card.title)}</h3>
+        <p class="card-summary">${escapeHtml(summary)}</p>
+        <div class="card-footer">
+          <div class="card-tags">${tagsHtml}</div>
+          <span class="card-date">${formatDate(card.updatedAt || card.createdAt)}</span>
+        </div>
+      </article>
+    `;
+  }
+
+  function renderFlatCards(cards, groupedByScope = false) {
+    if (!groupedByScope) {
+      els.cardsGrid.innerHTML = cards.map(renderSingleCardHtml).join("");
+      return;
+    }
+
+    const generalCards = cards.filter(c => inferCardScope(c) === "general");
+    const projectCards = cards.filter(c => inferCardScope(c) === "project");
+
+    const buildSection = (scopeKey, icon, title, subtitle, list) => `
+      <div class="scope-section-header">
+        <div class="scope-section-title">
+          <span>${icon} ${title}</span>
+          <span class="scope-section-sub">${subtitle}</span>
+          <span class="scope-section-badge">${list.length} 枚</span>
+        </div>
+        <button type="button" class="btn-ghost btn-sm" data-quick-add-scope="${scopeKey}">+ 新增${title}</button>
+      </div>
+      ${list.length
+        ? list.map(renderSingleCardHtml).join("")
+        : `<div class="scope-empty-hint" style="grid-column: 1 / -1; padding: 14px 6px; font-size: 13px; color: var(--text-muted);">此分组暂无密文板，可点击右侧「+ 新增${title}」刻录。</div>`
+      }
+    `;
+
+    els.cardsGrid.innerHTML =
+      buildSection("general", "✦", "通用知识", "总结经验 · 可跨项目复用", generalCards) +
+      buildSection("project", "⚙", "工程知识", "只针对当前工程", projectCards);
   }
 
   function renderKnowledge() {
@@ -1916,24 +1965,42 @@
       !state.onlyPinned;
 
     const activeCategory = state.expandedCategory || state.selectedCategory;
-    const cards = getFilteredCards(activeCategory);
+    const allCatCards = getFilteredCards(activeCategory);
 
     // 引导栏：仅在堆叠模式下展开了特定分类时展示
     const showBreadcrumb = state.viewMode === "stack" && activeCategory !== "全部";
+    let displayCards = allCatCards;
+
     if (showBreadcrumb) {
       const group = getCategoryGroup(activeCategory);
+      const generalCount = allCatCards.filter(c => inferCardScope(c) === "general").length;
+      const projectCount = allCatCards.length - generalCount;
+
       els.stackBreadcrumb.setAttribute("data-group", group.key);
       els.breadcrumbCurrent.innerHTML = `
         <span class="breadcrumb-rune">${group.rune}</span>
         <span class="breadcrumb-title">${escapeHtml(activeCategory)}</span>
-        <span class="breadcrumb-sub">${group.label} · 共 ${cards.length} 枚密文</span>
+        <span class="breadcrumb-sub">${group.label} · 共 ${allCatCards.length} 枚密文</span>
       `;
+      if (els.scopeTabs) {
+        els.scopeTabs.querySelectorAll("button[data-scope]").forEach(btn => {
+          const sc = btn.dataset.scope;
+          btn.classList.toggle("active", state.selectedScope === sc);
+          if (sc === "all") btn.textContent = `全部 (${allCatCards.length})`;
+          else if (sc === "general") btn.textContent = `✦ 通用知识 (${generalCount})`;
+          else if (sc === "project") btn.textContent = `⚙ 工程知识 (${projectCount})`;
+        });
+      }
       els.stackBreadcrumb.classList.remove("hidden");
+
+      if (state.selectedScope !== "all") {
+        displayCards = allCatCards.filter(c => inferCardScope(c) === state.selectedScope);
+      }
     } else {
       els.stackBreadcrumb.classList.add("hidden");
     }
 
-    if (cards.length === 0) {
+    if (displayCards.length === 0 && !(showBreadcrumb && state.selectedScope === "all" && allCatCards.length > 0)) {
       els.stacksGrid.classList.add("hidden");
       els.cardsGrid.classList.add("hidden");
       els.stacksGrid.innerHTML = "";
@@ -1947,11 +2014,12 @@
     if (isStackOverview) {
       els.cardsGrid.classList.add("hidden");
       els.stacksGrid.classList.remove("hidden");
-      renderStackDeckView(cards);
+      renderStackDeckView(allCatCards);
     } else {
       els.stacksGrid.classList.add("hidden");
       els.cardsGrid.classList.remove("hidden");
-      renderFlatCards(cards);
+      const shouldGroupByScope = showBreadcrumb && state.selectedScope === "all";
+      renderFlatCards(displayCards, shouldGroupByScope);
     }
   }
 
@@ -2046,9 +2114,11 @@
       els.cardModalTitle.textContent = card ? "修订知识密文" : "刻录新密文板";
 
       const defaultCat = state.domain === "life" ? "生活日常" : "项目复盘";
+      const defaultScope = state.selectedScope === "project" ? "project" : "general";
       els.cardInputTitle.value = card ? card.title : (prefill?.title || "");
       els.cardInputDomain.value = card ? inferCardDomain(card) : (prefill?.domain || state.domain);
       els.cardInputCategory.value = card ? card.category : (prefill?.category || defaultCat);
+      els.cardInputScope.value = card ? inferCardScope(card) : (prefill?.scope || defaultScope);
       els.cardInputSummary.value = card ? (card.summary || "") : (prefill?.summary || "");
       els.cardInputTags.value = card ? (card.tags || []).join(", ") : (prefill?.tags || "");
       els.cardInputContent.value = card ? (card.content || "") : (prefill?.content || "");
@@ -2072,7 +2142,10 @@
       els.cardModalTitle.textContent = "密文阅览";
 
       const tagsMeta = (card.tags || []).map(t => `<span class="tag">#${escapeHtml(t)}</span>`).join("");
+      const cardScope = inferCardScope(card);
+      const scopeBadge = `<span class="card-scope-badge scope-${cardScope}">${cardScope === "project" ? "⚙ 工程知识（当前工程）" : "✦ 通用知识（总结经验）"}</span>`;
       els.cardReadMeta.innerHTML = `
+        ${scopeBadge}
         <span>最近刻录 ${formatDate(card.updatedAt || card.createdAt, true)}</span>
         <span>·</span>
         <span>初始 ${formatDate(card.createdAt)}</span>
@@ -2690,6 +2763,7 @@
     const title = els.cardInputTitle.value.trim();
     const domain = els.cardInputDomain.value === "life" ? "life" : "work";
     const category = els.cardInputCategory.value.trim() || "未分类";
+    const scope = els.cardInputScope.value === "project" ? "project" : "general";
     const summary = els.cardInputSummary.value.trim();
     const tags = parseTags(els.cardInputTags.value);
     const content = els.cardInputContent.value.trim();
@@ -2709,6 +2783,7 @@
           domain,
           title,
           category,
+          scope,
           summary,
           tags,
           content,
@@ -2725,6 +2800,7 @@
         domain,
         title,
         category,
+        scope,
         summary,
         tags,
         content,
@@ -2738,6 +2814,7 @@
         state.domain = domain;
         state.selectedCategory = "全部";
         state.expandedCategory = null;
+        state.selectedScope = "all";
         syncDomainUi();
       }
       if (state.view !== "knowledge") {
@@ -2745,7 +2822,7 @@
       }
       renderAll();
       closeCardModal();
-      showToast(`已刻录至「${DOMAIN_LABEL[domain]}」`);
+      showToast(`已刻录至「${DOMAIN_LABEL[domain]} · ${SCOPE_LABEL[scope]}」`);
     }
   }
 
@@ -2972,8 +3049,19 @@
       const cat = btn.dataset.category;
       state.selectedCategory = cat;
       state.expandedCategory = cat === "全部" ? null : cat;
+      state.selectedScope = "all";
       renderKnowledge();
     });
+
+    // 堆叠内部：通用知识 / 工程知识 筛选
+    if (els.scopeTabs) {
+      els.scopeTabs.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-scope]");
+        if (!btn) return;
+        state.selectedScope = btn.dataset.scope;
+        renderKnowledge();
+      });
+    }
 
     els.filterPinned.addEventListener("change", (e) => {
       state.onlyPinned = e.target.checked;
@@ -2992,6 +3080,7 @@
       if (!cat) return;
       state.expandedCategory = cat;
       state.selectedCategory = cat;
+      state.selectedScope = "all";
       renderKnowledge();
     };
 
@@ -3012,13 +3101,15 @@
     els.btnBackToStacks.addEventListener("click", () => {
       state.expandedCategory = null;
       state.selectedCategory = "全部";
+      state.selectedScope = "all";
       renderKnowledge();
     });
 
     els.btnNewCardInCat.addEventListener("click", () => {
       const defaultCat = state.domain === "life" ? "生活日常" : "项目复盘";
       const cat = state.expandedCategory || (state.selectedCategory !== "全部" ? state.selectedCategory : defaultCat);
-      openCardModal(null, true, { category: cat, domain: state.domain });
+      const scope = state.selectedScope === "project" ? "project" : "general";
+      openCardModal(null, true, { category: cat, domain: state.domain, scope });
     });
 
     els.btnNewCard.addEventListener("click", () => {
@@ -3028,8 +3119,19 @@
     });
     els.btnEmptyNewCard.addEventListener("click", () => openCardModal(null, true, { domain: state.domain }));
 
-    // 单张卡片点击
+    // 单张卡片点击 & 分组标题快捷新增
     els.cardsGrid.addEventListener("click", (e) => {
+      const quickAdd = e.target.closest("button[data-quick-add-scope]");
+      if (quickAdd) {
+        const defaultCat = state.domain === "life" ? "生活日常" : "项目复盘";
+        const cat = state.expandedCategory || (state.selectedCategory !== "全部" ? state.selectedCategory : defaultCat);
+        openCardModal(null, true, {
+          category: cat,
+          domain: state.domain,
+          scope: quickAdd.dataset.quickAddScope
+        });
+        return;
+      }
       const cardEl = e.target.closest(".knowledge-card");
       if (!cardEl) return;
       openCardModal(cardEl.dataset.cardId, false);
