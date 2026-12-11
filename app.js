@@ -4792,16 +4792,18 @@
         applyPetDomPos();
       }
 
-      // 2. Spine WebGL 渲染
+      // 2. Spine WebGL 渲染（保持 scaleX=1 避免负缩放触发背面剔除导致半边头发/腿部消失，改用画布镜像转身）
       const gl = petState.gl;
       const canvas = els.petCanvas;
+      canvas.style.transform = petState.facing < 0 ? "scaleX(-1)" : "";
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.disable(gl.CULL_FACE);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
 
-      petState.skeleton.scaleX = petState.facing;
+      petState.skeleton.scaleX = 1;
       petState.animState.update(dt);
       petState.animState.apply(petState.skeleton);
       petState.skeleton.updateWorldTransform();
