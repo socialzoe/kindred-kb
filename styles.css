@@ -3443,6 +3443,139 @@ mark.search-hit.active-hit {
   z-index: 7;
 }
 
+/* ==================== 提丰小桌宠 (Spine) ==================== */
+.pet-container {
+  position: fixed;
+  z-index: 135;
+  width: 150px;
+  height: 150px;
+  pointer-events: none;
+  user-select: none;
+  touch-action: none;
+}
+
+.pet-container canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.pet-container canvas:active {
+  cursor: grabbing;
+}
+
+.pet-gear-btn {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: color-mix(in srgb, var(--surface-elevated) 90%, transparent);
+  color: var(--text-secondary);
+  font-size: 12px;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity 0.2s ease, transform 0.2s ease, border-color 0.2s ease;
+  box-shadow: var(--shadow-sm);
+}
+
+.pet-container:hover .pet-gear-btn,
+.pet-gear-btn:focus-visible {
+  opacity: 1;
+}
+
+.pet-gear-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent-text);
+  transform: rotate(30deg);
+}
+
+.pet-bubble {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% - 14px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 210px;
+  padding: 6px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.45;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  animation: fadeIn 0.16s ease;
+}
+
+.pet-popover {
+  position: fixed;
+  top: 62px;
+  right: 24px;
+  z-index: 145;
+  width: 272px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-top: 3px solid var(--accent);
+  box-shadow: var(--shadow-lg);
+  animation: fadeIn 0.14s ease;
+}
+
+.pet-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13.5px;
+  font-weight: 700;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pet-switch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.pet-switch-label input {
+  accent-color: var(--accent);
+}
+
+.pet-pop-group {
+  margin-bottom: 11px;
+}
+
+.pet-pop-group:last-child {
+  margin-bottom: 0;
+}
+
+.pet-pop-label {
+  font-size: 11.8px;
+  color: var(--text-muted);
+  margin-bottom: 5px;
+}
+
+.pet-pop-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
 /* ==================== Responsive ==================== */
 @media (max-width: 820px) {
   .realm-gate {

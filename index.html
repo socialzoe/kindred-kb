@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KINDRED · 银凇密文知识库</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="styles.css?v=20261211-6">
+  <link rel="stylesheet" href="styles.css?v=20261211-7">
 </head>
 <body>
   <!-- 极北风雪微粒层 -->
@@ -278,6 +278,10 @@
 
           <button class="icon-btn" id="btn-data-modal" title="云端同步与档案管理" aria-label="云端同步与档案管理">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          </button>
+
+          <button class="icon-btn" id="btn-pet-toggle" title="提丰小桌宠（点击打开模式与皮肤设置）" aria-label="提丰小桌宠">
+            <span aria-hidden="true">🏹</span>
           </button>
 
           <button class="icon-btn" id="btn-snow-toggle" title="开启/关闭下雪与文字积雪" aria-label="开启/关闭下雪与文字积雪" aria-pressed="false">
@@ -768,11 +772,55 @@
     </div>
   </div>
 
+  <!-- 提丰小桌宠（Spine 骨骼动画） -->
+  <div class="pet-container hidden" id="pet-container">
+    <div class="pet-bubble hidden" id="pet-bubble"></div>
+    <canvas id="pet-canvas" width="220" height="220" title="点击摸头 · 按住拖动位置 · 右键打开设置"></canvas>
+    <button type="button" class="pet-gear-btn" id="btn-pet-gear" title="提丰模式与皮肤设置" aria-label="提丰模式与皮肤设置">⚙</button>
+  </div>
+
+  <!-- 提丰桌宠设置浮层 -->
+  <div class="pet-popover hidden" id="pet-popover" role="dialog" aria-label="提丰小桌宠设置">
+    <div class="pet-pop-head">
+      <span>🏹 提丰 · 小桌宠设置</span>
+      <label class="pet-switch-label">
+        <input type="checkbox" id="pet-enabled-chk" checked>
+        <span>启用</span>
+      </label>
+    </div>
+
+    <div class="pet-pop-group">
+      <div class="pet-pop-label">行动模式</div>
+      <div class="pet-pop-options" id="pet-mode-options">
+        <button type="button" class="draw-btn active" data-pet-mode="patrol">巡逻走动</button>
+        <button type="button" class="draw-btn" data-pet-mode="quiet">安静蹲守</button>
+      </div>
+    </div>
+
+    <div class="pet-pop-group">
+      <div class="pet-pop-label">停靠位置</div>
+      <div class="pet-pop-options" id="pet-pos-options">
+        <button type="button" class="draw-btn active" data-pet-pos="corner">屏幕右下角</button>
+        <button type="button" class="draw-btn" data-pet-pos="modal">密文板顶边</button>
+      </div>
+    </div>
+
+    <div class="pet-pop-group">
+      <div class="pet-pop-label">干员皮肤</div>
+      <div class="pet-pop-options" id="pet-skin-options">
+        <button type="button" class="draw-btn active" data-pet-skin="default">原皮</button>
+        <button type="button" class="draw-btn" data-pet-skin="wild">北地引路人</button>
+        <button type="button" class="draw-btn" data-pet-skin="summer">温煦</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast 提示 -->
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
+  <script src="assets/spine/spine-webgl.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-  <script src="data.js?v=20261211-6"></script>
-  <script src="app.js?v=20261211-6"></script>
+  <script src="data.js?v=20261211-7"></script>
+  <script src="app.js?v=20261211-7"></script>
 </body>
 </html>

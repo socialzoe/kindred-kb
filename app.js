@@ -7,6 +7,7 @@
   const MODAL_SIZE_KEY = "kindred_kb_modal_size_v1";
   const PAPER_STYLE_KEY = "kindred_kb_paper_v1";
   const SNOW_ACC_KEY = "kindred_kb_snow_acc_v1";
+  const PET_CFG_KEY = "kindred_kb_pet_v1";
   const GH_CONFIG_KEY = "kindred_kb_gh_config_v1";
   const GH_SHA_KEY = "kindred_kb_gh_sha_v1";
   const IS_LOCAL_HOST =
@@ -482,6 +483,7 @@
       state.lastSyncedAt = new Date().toISOString();
       updateSyncUi("synced");
       if (manual) showToast("已推送最新档案至 GitHub");
+      notifyPetEvent("sync");
     } catch (err) {
       console.error("GitHub push failed:", err);
       updateSyncUi("error");
@@ -1098,6 +1100,7 @@
     if (withDeclaration && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       playDeclarationOverlay(state.domain);
     }
+    notifyPetEvent(state.domain === "life" ? "life" : "work");
   }
 
   function playDeclarationOverlay(domain) {
@@ -1607,6 +1610,7 @@
     btnAuthSubmit: document.getElementById("btn-auth-submit"),
     btnLocalOnly: document.getElementById("btn-local-only"),
     btnSyncStatus: document.getElementById("btn-sync-status"),
+    btnPetToggle: document.getElementById("btn-pet-toggle"),
     btnSnowToggle: document.getElementById("btn-snow-toggle"),
     syncDot: document.getElementById("sync-dot"),
     syncText: document.getElementById("sync-text"),
@@ -1714,6 +1718,17 @@
     htmlPreviewFrame: document.getElementById("html-preview-frame"),
     btnHtmlPreviewNewtab: document.getElementById("btn-html-preview-newtab"),
     btnCloseHtmlPreview: document.getElementById("btn-close-html-preview"),
+
+    // 提丰小桌宠
+    petContainer: document.getElementById("pet-container"),
+    petCanvas: document.getElementById("pet-canvas"),
+    petBubble: document.getElementById("pet-bubble"),
+    btnPetGear: document.getElementById("btn-pet-gear"),
+    petPopover: document.getElementById("pet-popover"),
+    petEnabledChk: document.getElementById("pet-enabled-chk"),
+    petModeOptions: document.getElementById("pet-mode-options"),
+    petPosOptions: document.getElementById("pet-pos-options"),
+    petSkinOptions: document.getElementById("pet-skin-options"),
 
     // 划词批注
     selectionAnnotBtn: document.getElementById("selection-annot-btn"),
@@ -2274,6 +2289,7 @@
     if (!editMode && card) {
       requestAnimationFrame(() => startTextSnow());
     }
+    notifyPetEvent("modalChange");
   }
 
   function closeCardModal() {
@@ -2287,6 +2303,7 @@
     state.activeCardId = null;
     state.isEditingCard = false;
     state.promotingEssayId = null;
+    notifyPetEvent("modalChange");
   }
 
   // ==================== 密文板内部关键字查找与高亮 ====================
@@ -3010,6 +3027,7 @@
     textSnow.shelves.forEach(sh => {
       sh.snowH.fill(0);
     });
+    notifyPetEvent("clearSnow");
     showToast("已清理当前密文板积雪");
   }
 
@@ -3568,6 +3586,7 @@
       renderAll();
       closeCardModal();
       showToast(`已刻录至「${DOMAIN_LABEL[domain]} · ${SCOPE_LABEL[scope]}」`);
+      notifyPetEvent("save");
     }
   }
 
@@ -3602,6 +3621,7 @@
 
     renderAll();
     showToast("冰原随笔已发布");
+    notifyPetEvent("save");
   }
 
   function openEssayModal(essayId) {
@@ -4383,11 +4403,581 @@
     });
   }
 
+  // ==================== 提丰小桌宠 (Spine 3.8) ====================
+  const PET_SKINS = {
+    default: {
+      label: "原皮",
+      skel: "assets/spine/typhon/default/build_char_2012_typhon.skel",
+      atlas: "assets/spine/typhon/default/build_char_2012_typhon.atlas"
+    },
+    wild: {
+      label: "北地引路人",
+      skel: "assets/spine/typhon/wild/typhon_wild_9.skel",
+      atlas: "assets/spine/typhon/wild/typhon_wild_9.atlas"
+    },
+    summer: {
+      label: "温煦",
+      skel: "assets/spine/typhon/summer/typhon_summer_17.skel",
+      atlas: "assets/spine/typhon/summer/typhon_summer_17.atlas"
+    }
+  };
+
+  const PET_LINES = {
+    tap: [
+      "前面的雪地很深，踩着我的脚印走。",
+      "弓弦还紧着呢……别突然戳我。",
+      "萨米的冬天很长，先把眼前的事记下来吧。",
+      "有需要标记的猎物，或者密文，都可以交给我。",
+      "别走神，风向好像变了。"
+    ],
+    work: [
+      "进入探索状态了？我会在旁边守着的。",
+      "稳住呼吸，一点点理清思路。"
+    ],
+    life: [
+      "离开冰原的时候，就稍微歇口气吧。",
+      "炉火还暖着，不用一直绷紧弓弦。"
+    ],
+    save: [
+      "这枚密文已经刻录妥当了。",
+      "记下来就不会在风雪里迷路了。"
+    ],
+    clearSnow: [
+      "积雪扫干净了，继续看吧。",
+      "视野清楚多了。"
+    ],
+    sleep: [
+      "Zzz……火堆别熄了……"
+    ]
+  };
+
+  const petState = {
+    cfg: loadPetCfg(),
+    gl: null,
+    shader: null,
+    batcher: null,
+    renderer: null,
+    assetManager: null,
+    mvp: null,
+    skeleton: null,
+    animState: null,
+    availableAnims: new Set(),
+    currentAnim: "",
+    loadingSkin: null,
+    loadedSkin: null,
+    rafId: null,
+    lastTs: 0,
+    x: 0,
+    y: 0,
+    facing: 1,
+    vx: 0,
+    aiPhase: "relax", // 'relax' | 'move' | 'sit' | 'sleep'
+    aiTimer: 4,
+    lastInputAt: Date.now(),
+    dragging: null,
+    bubbleTimer: null,
+    customCornerPos: null
+  };
+
+  function loadPetCfg() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PET_CFG_KEY) || "null");
+      return {
+        enabled: saved?.enabled !== false,
+        mode: saved?.mode === "quiet" ? "quiet" : "patrol",
+        position: saved?.position === "modal" ? "modal" : "corner",
+        skin: PET_SKINS[saved?.skin] ? saved.skin : "default"
+      };
+    } catch {
+      return { enabled: true, mode: "patrol", position: "corner", skin: "default" };
+    }
+  }
+
+  function savePetCfg() {
+    localStorage.setItem(PET_CFG_KEY, JSON.stringify(petState.cfg));
+  }
+
+  function showPetBubble(text, duration = 3200) {
+    if (!els.petBubble || !petState.cfg.enabled) return;
+    clearTimeout(petState.bubbleTimer);
+    els.petBubble.textContent = text;
+    els.petBubble.classList.remove("hidden");
+    petState.bubbleTimer = setTimeout(() => {
+      els.petBubble?.classList.add("hidden");
+    }, duration);
+  }
+
+  function pickPetLine(category) {
+    const pool = PET_LINES[category] || PET_LINES.tap;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  function setPetAnim(name, loop = true, force = false) {
+    if (!petState.animState || !petState.availableAnims.size) return;
+    const target = petState.availableAnims.has(name) ? name : (petState.availableAnims.has("Relax") ? "Relax" : Array.from(petState.availableAnims)[0]);
+    if (!target) return;
+    if (!force && petState.currentAnim === target) return;
+    petState.currentAnim = target;
+    petState.animState.setAnimation(0, target, loop);
+  }
+
+  function playPetOneShot(name, fallback = "Relax") {
+    if (!petState.animState || !petState.availableAnims.has(name)) return;
+    petState.currentAnim = name;
+    petState.animState.setAnimation(0, name, false);
+    petState.animState.addAnimation(0, petState.availableAnims.has(fallback) ? fallback : "Relax", true, 0);
+    setTimeout(() => {
+      if (petState.currentAnim === name) {
+        petState.currentAnim = fallback;
+      }
+    }, 1800);
+  }
+
+  function notifyPetEvent(type) {
+    if (!petState.cfg.enabled || !petState.skeleton) return;
+    petState.lastInputAt = Date.now();
+
+    if (type === "modalChange") {
+      snapPetToAnchor();
+      return;
+    }
+    if (type === "save" || type === "sync") {
+      playPetOneShot("Interact", petState.cfg.mode === "quiet" ? "Sit" : "Relax");
+      showPetBubble(pickPetLine("save"), 2600);
+      return;
+    }
+    if (type === "clearSnow") {
+      const anim = petState.availableAnims.has("Special") ? "Special" : "Interact";
+      playPetOneShot(anim, "Relax");
+      showPetBubble(pickPetLine("clearSnow"), 2500);
+      return;
+    }
+    if (type === "work") {
+      petState.aiPhase = "relax";
+      petState.aiTimer = 5;
+      setPetAnim("Relax", true, true);
+      showPetBubble(pickPetLine("work"), 2800);
+      return;
+    }
+    if (type === "life") {
+      petState.aiPhase = "sit";
+      petState.aiTimer = 8;
+      setPetAnim("Sit", true, true);
+      showPetBubble(pickPetLine("life"), 2800);
+    }
+  }
+
+  function getPetBoundsRange() {
+    const w = 150;
+    const h = 150;
+    const modalOpen = els.cardModal && !els.cardModal.classList.contains("hidden") && els.cardModalPanel;
+    if (petState.cfg.position === "modal" && modalOpen) {
+      const r = els.cardModalPanel.getBoundingClientRect();
+      return {
+        minX: Math.max(8, r.left + 8),
+        maxX: Math.min(window.innerWidth - w - 8, r.right - w - 8),
+        anchorY: Math.max(4, r.top - h + 22),
+        onModal: true
+      };
+    }
+    return {
+      minX: 14,
+      maxX: Math.max(14, window.innerWidth - w - 16),
+      anchorY: window.innerHeight - h - 10,
+      onModal: false
+    };
+  }
+
+  function snapPetToAnchor() {
+    if (!els.petContainer) return;
+    const b = getPetBoundsRange();
+    if (petState.cfg.position === "corner" && petState.customCornerPos && !b.onModal) {
+      petState.x = Math.min(b.maxX, Math.max(b.minX, petState.customCornerPos.x));
+      petState.y = Math.min(window.innerHeight - 150, Math.max(48, petState.customCornerPos.y));
+    } else if (b.onModal) {
+      petState.x = Math.min(b.maxX, Math.max(b.minX, b.maxX - 18));
+      petState.y = b.anchorY;
+    } else {
+      petState.x = b.maxX;
+      petState.y = b.anchorY;
+    }
+    applyPetDomPos();
+  }
+
+  function applyPetDomPos() {
+    if (!els.petContainer) return;
+    els.petContainer.style.left = `${Math.round(petState.x)}px`;
+    els.petContainer.style.top = `${Math.round(petState.y)}px`;
+  }
+
+  function initPetGl() {
+    if (petState.gl) return true;
+    const canvas = els.petCanvas;
+    if (!canvas || !window.spine || !window.spine.webgl) return false;
+    const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: false }) ||
+               canvas.getContext("experimental-webgl", { alpha: true, premultipliedAlpha: false });
+    if (!gl) return false;
+
+    petState.gl = gl;
+    petState.shader = spine.webgl.Shader.newTwoColoredTextured(gl);
+    petState.batcher = new spine.webgl.PolygonBatcher(gl);
+    petState.renderer = new spine.webgl.SkeletonRenderer(gl);
+    petState.renderer.premultipliedAlpha = false;
+    petState.assetManager = new spine.webgl.AssetManager(gl);
+    petState.mvp = new spine.webgl.Matrix4();
+    return true;
+  }
+
+  function loadPetSkin(skinKey) {
+    if (!initPetGl()) return;
+    const skin = PET_SKINS[skinKey] || PET_SKINS.default;
+    petState.loadingSkin = skinKey;
+    const am = petState.assetManager;
+    am.loadBinary(skin.skel);
+    am.loadTextureAtlas(skin.atlas);
+
+    const waitAsset = () => {
+      if (!petState.cfg.enabled || petState.loadingSkin !== skinKey) return;
+      if (am.hasErrors && am.hasErrors()) {
+        console.warn("Spine load error:", am.getErrors());
+        showToast("提丰模型加载失败（本地 file:// 协议可能受限，部署到 GitHub Pages 后可正常显示）");
+        return;
+      }
+      if (!am.isLoadingComplete()) {
+        requestAnimationFrame(waitAsset);
+        return;
+      }
+
+      const atlas = am.get(skin.atlas);
+      const skelBinData = am.get(skin.skel);
+      if (!atlas || !skelBinData) return;
+
+      const atlasLoader = new spine.AtlasAttachmentLoader(atlas);
+      const skelBin = new spine.SkeletonBinary(atlasLoader);
+      const skelData = skelBin.readSkeletonData(skelBinData);
+
+      const skeleton = new spine.Skeleton(skelData);
+      const stateData = new spine.AnimationStateData(skelData);
+      stateData.defaultMix = 0.25;
+      const animState = new spine.AnimationState(stateData);
+
+      const anims = new Set(skelData.animations.map(a => a.name));
+      petState.availableAnims = anims;
+      petState.skeleton = skeleton;
+      petState.animState = animState;
+      petState.loadedSkin = skinKey;
+      petState.currentAnim = "";
+
+      const initAnim = petState.cfg.mode === "quiet" && anims.has("Sit") ? "Sit" : (anims.has("Relax") ? "Relax" : "Default");
+      setPetAnim(initAnim, true, true);
+      animState.update(0.05);
+      animState.apply(skeleton);
+      skeleton.updateWorldTransform();
+
+      const offset = new spine.Vector2();
+      const size = new spine.Vector2();
+      skeleton.getBounds(offset, size, []);
+      const maxSpan = Math.max(size.x, size.y, 260) * 1.18;
+      const cx = offset.x + size.x / 2;
+      petState.mvp.ortho2d(cx - maxSpan / 2, offset.y - 16, maxSpan, maxSpan);
+
+      startPetLoop();
+    };
+
+    requestAnimationFrame(waitAsset);
+  }
+
+  function startPetLoop() {
+    if (petState.rafId) return;
+    petState.lastTs = performance.now();
+
+    const tick = (ts) => {
+      if (!petState.cfg.enabled || !petState.skeleton || !petState.gl) {
+        petState.rafId = null;
+        return;
+      }
+
+      const dt = Math.min(0.05, Math.max(0.004, (ts - petState.lastTs) / 1000));
+      petState.lastTs = ts;
+
+      // 1. 行为 AI（巡逻走动 / 安静蹲守）
+      if (!petState.dragging) {
+        const b = getPetBoundsRange();
+        const idleMs = Date.now() - petState.lastInputAt;
+        const hour = new Date().getHours();
+        const isLateNight = hour >= 23 || hour < 6;
+
+        // 弹窗上沿模式下，跟随弹窗实时对齐 Y 坐标
+        if (b.onModal) {
+          petState.y = b.anchorY;
+        }
+
+        if (petState.cfg.mode === "quiet") {
+          petState.vx = 0;
+          if ((idleMs > 45000 || (isLateNight && idleMs > 12000)) && petState.availableAnims.has("Sleep")) {
+            if (petState.aiPhase !== "sleep") {
+              petState.aiPhase = "sleep";
+              setPetAnim("Sleep", true);
+            }
+          } else if (petState.aiPhase === "move" || petState.aiPhase === "sleep") {
+            petState.aiPhase = "sit";
+            setPetAnim("Sit", true);
+          }
+        } else {
+          // 巡逻模式：散步、站立、偶发坐下/打盹
+          petState.aiTimer -= dt;
+          if (idleMs > 60000 && petState.availableAnims.has("Sleep")) {
+            if (petState.aiPhase !== "sleep") {
+              petState.aiPhase = "sleep";
+              petState.vx = 0;
+              setPetAnim("Sleep", true);
+            }
+          } else if (petState.aiTimer <= 0) {
+            const r = Math.random();
+            if (r < 0.52 && b.maxX - b.minX > 40) {
+              petState.aiPhase = "move";
+              petState.aiTimer = 3.2 + Math.random() * 4.5;
+              const dir = petState.x <= b.minX + 18 ? 1 : (petState.x >= b.maxX - 18 ? -1 : (Math.random() < 0.5 ? -1 : 1));
+              petState.facing = dir;
+              petState.vx = dir * 36;
+              setPetAnim("Move", true);
+            } else if (r < 0.8) {
+              petState.aiPhase = "relax";
+              petState.aiTimer = 4 + Math.random() * 5;
+              petState.vx = 0;
+              setPetAnim("Relax", true);
+            } else {
+              petState.aiPhase = "sit";
+              petState.aiTimer = 5 + Math.random() * 6;
+              petState.vx = 0;
+              setPetAnim("Sit", true);
+            }
+          }
+
+          if (petState.aiPhase === "move") {
+            petState.x += petState.vx * dt;
+            if (petState.x <= b.minX) {
+              petState.x = b.minX;
+              petState.facing = 1;
+              petState.vx = 36;
+            } else if (petState.x >= b.maxX) {
+              petState.x = b.maxX;
+              petState.facing = -1;
+              petState.vx = -36;
+            }
+          }
+        }
+        applyPetDomPos();
+      }
+
+      // 2. Spine WebGL 渲染
+      const gl = petState.gl;
+      const canvas = els.petCanvas;
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+      petState.skeleton.scaleX = petState.facing;
+      petState.animState.update(dt);
+      petState.animState.apply(petState.skeleton);
+      petState.skeleton.updateWorldTransform();
+
+      petState.shader.bind();
+      petState.shader.setUniformi(spine.webgl.Shader.SAMPLER, 0);
+      petState.shader.setUniform4x4f(spine.webgl.Shader.MVP_MATRIX, petState.mvp.values);
+      petState.batcher.begin(petState.shader);
+      petState.renderer.draw(petState.batcher, petState.skeleton);
+      petState.batcher.end();
+      petState.shader.unbind();
+
+      petState.rafId = requestAnimationFrame(tick);
+    };
+
+    petState.rafId = requestAnimationFrame(tick);
+  }
+
+  function syncPetUi() {
+    if (els.btnPetToggle) {
+      els.btnPetToggle.classList.toggle("active-snow", petState.cfg.enabled);
+    }
+    if (els.petEnabledChk) {
+      els.petEnabledChk.checked = petState.cfg.enabled;
+    }
+    if (els.petContainer) {
+      els.petContainer.classList.toggle("hidden", !petState.cfg.enabled);
+    }
+    els.petModeOptions?.querySelectorAll("button[data-pet-mode]").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.petMode === petState.cfg.mode);
+    });
+    els.petPosOptions?.querySelectorAll("button[data-pet-pos]").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.petPos === petState.cfg.position);
+    });
+    els.petSkinOptions?.querySelectorAll("button[data-pet-skin]").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.petSkin === petState.cfg.skin);
+    });
+  }
+
+  function initTyphonPet() {
+    syncPetUi();
+
+    const bumpIdle = () => {
+      const wasSleeping = petState.aiPhase === "sleep";
+      petState.lastInputAt = Date.now();
+      if (wasSleeping && petState.cfg.enabled) {
+        petState.aiPhase = petState.cfg.mode === "quiet" ? "sit" : "relax";
+        setPetAnim(petState.aiPhase === "sit" ? "Sit" : "Relax", true);
+      }
+    };
+    window.addEventListener("keydown", bumpIdle, { passive: true });
+    window.addEventListener("pointerdown", bumpIdle, { passive: true });
+    window.addEventListener("resize", () => {
+      if (petState.cfg.enabled) snapPetToAnchor();
+    });
+
+    if (els.btnPetToggle && els.petPopover) {
+      els.btnPetToggle.addEventListener("click", (e) => {
+        e.stopPropagation();
+        els.petPopover.classList.toggle("hidden");
+      });
+    }
+    if (els.btnPetGear && els.petPopover) {
+      els.btnPetGear.addEventListener("click", (e) => {
+        e.stopPropagation();
+        els.petPopover.classList.toggle("hidden");
+      });
+    }
+
+    document.addEventListener("mousedown", (e) => {
+      if (els.petPopover && !els.petPopover.classList.contains("hidden") &&
+          !els.petPopover.contains(e.target) &&
+          !els.btnPetToggle?.contains(e.target) &&
+          !els.btnPetGear?.contains(e.target)) {
+        els.petPopover.classList.add("hidden");
+      }
+    });
+
+    els.petEnabledChk?.addEventListener("change", (e) => {
+      petState.cfg.enabled = e.target.checked;
+      savePetCfg();
+      syncPetUi();
+      if (petState.cfg.enabled) {
+        snapPetToAnchor();
+        if (petState.loadedSkin !== petState.cfg.skin) {
+          loadPetSkin(petState.cfg.skin);
+        } else {
+          startPetLoop();
+        }
+        showToast("提丰已上线");
+      } else {
+        if (petState.rafId) {
+          cancelAnimationFrame(petState.rafId);
+          petState.rafId = null;
+        }
+        showToast("已收起提丰");
+      }
+    });
+
+    els.petModeOptions?.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-pet-mode]");
+      if (!btn) return;
+      petState.cfg.mode = btn.dataset.petMode;
+      savePetCfg();
+      syncPetUi();
+      petState.aiPhase = petState.cfg.mode === "quiet" ? "sit" : "relax";
+      petState.vx = 0;
+      setPetAnim(petState.cfg.mode === "quiet" ? "Sit" : "Relax", true, true);
+      showToast(petState.cfg.mode === "quiet" ? "提丰：安静蹲守模式" : "提丰：自由巡逻模式");
+    });
+
+    els.petPosOptions?.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-pet-pos]");
+      if (!btn) return;
+      petState.cfg.position = btn.dataset.petPos;
+      petState.customCornerPos = null;
+      savePetCfg();
+      syncPetUi();
+      snapPetToAnchor();
+      showToast(petState.cfg.position === "modal" ? "打开密文板时将站在弹窗顶边" : "已停靠在屏幕右下角");
+    });
+
+    els.petSkinOptions?.addEventListener("click", (e) => {
+      const btn = e.target.closest("button[data-pet-skin]");
+      if (!btn) return;
+      const skin = btn.dataset.petSkin;
+      petState.cfg.skin = skin;
+      savePetCfg();
+      syncPetUi();
+      if (petState.cfg.enabled) loadPetSkin(skin);
+      showToast(`已换装：${PET_SKINS[skin]?.label || skin}`);
+    });
+
+    // 提丰鼠标点击摸头 & 拖拽交互
+    if (els.petCanvas) {
+      els.petCanvas.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        els.petPopover?.classList.toggle("hidden");
+      });
+
+      els.petCanvas.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        els.petCanvas.setPointerCapture(e.pointerId);
+        petState.dragging = {
+          startX: e.clientX,
+          startY: e.clientY,
+          origX: petState.x,
+          origY: petState.y,
+          moved: false
+        };
+      });
+
+      els.petCanvas.addEventListener("pointermove", (e) => {
+        if (!petState.dragging) return;
+        const dx = e.clientX - petState.dragging.startX;
+        const dy = e.clientY - petState.dragging.startY;
+        if (Math.hypot(dx, dy) > 5) petState.dragging.moved = true;
+        if (petState.dragging.moved) {
+          petState.x = Math.min(window.innerWidth - 150, Math.max(0, petState.dragging.origX + dx));
+          petState.y = Math.min(window.innerHeight - 140, Math.max(40, petState.dragging.origY + dy));
+          if (Math.abs(dx) > 2) petState.facing = dx > 0 ? 1 : -1;
+          applyPetDomPos();
+        }
+      });
+
+      const endDrag = () => {
+        if (!petState.dragging) return;
+        const wasMoved = petState.dragging.moved;
+        petState.dragging = null;
+        if (wasMoved) {
+          if (petState.cfg.position === "corner") {
+            petState.customCornerPos = { x: petState.x, y: petState.y };
+          }
+        } else {
+          // 单击摸头互动
+          const anim = (petState.availableAnims.has("Special") && Math.random() < 0.35) ? "Special" : "Interact";
+          playPetOneShot(anim, petState.cfg.mode === "quiet" ? "Sit" : "Relax");
+          showPetBubble(pickPetLine("tap"), 3400);
+        }
+      };
+
+      els.petCanvas.addEventListener("pointerup", endDrag);
+      els.petCanvas.addEventListener("pointercancel", endDrag);
+    }
+
+    if (petState.cfg.enabled) {
+      snapPetToAnchor();
+      loadPetSkin(petState.cfg.skin);
+    }
+  }
+
   // ==================== 启动 ====================
   initTheme();
   initPaperStyle();
   initTextSnowToggle();
   initSnowCanvas();
+  initTyphonPet();
   initCardModalResize();
   initCardDrawingEvents();
   bindEvents();
