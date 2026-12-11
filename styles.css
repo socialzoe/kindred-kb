@@ -2537,6 +2537,68 @@ textarea.drag-over {
   object-fit: contain;
 }
 
+/* ==================== 关键字检索高亮与弹窗内查找条 ==================== */
+.search-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  font-size: 13px;
+  color: var(--accent-text);
+}
+
+.card-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.card-search-bar input {
+  flex: 1;
+  min-width: 120px;
+  padding: 5px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  font-size: 13px;
+  outline: none;
+}
+
+.card-search-bar input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.card-search-count {
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+  min-width: 48px;
+  text-align: center;
+}
+
+mark.search-hit {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: inherit;
+  padding: 0 2px;
+  border-radius: 3px;
+}
+
+mark.search-hit.active-hit {
+  background: var(--pin-color);
+  color: #15222E;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--pin-color) 45%, transparent);
+}
+
 /* 嵌入 HTML 沙箱卡片 */
 .md-html-embed {
   margin: 1em 0;

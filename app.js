@@ -1601,6 +1601,9 @@
     categoryPills: document.getElementById("category-pills"),
     filterPinned: document.getElementById("filter-pinned"),
     sortCards: document.getElementById("sort-cards"),
+    searchStatusBar: document.getElementById("search-status-bar"),
+    searchStatusText: document.getElementById("search-status-text"),
+    btnClearSearch: document.getElementById("btn-clear-search"),
     stackBreadcrumb: document.getElementById("stack-breadcrumb"),
     btnBackToStacks: document.getElementById("btn-back-to-stacks"),
     breadcrumbCurrent: document.getElementById("breadcrumb-current"),
@@ -1627,11 +1630,18 @@
     cardModalPanel: document.getElementById("card-modal-panel"),
     cardModalModeBadge: document.getElementById("card-modal-mode-badge"),
     cardModalTitle: document.getElementById("card-modal-title"),
+    btnToggleCardSearch: document.getElementById("btn-toggle-card-search"),
     btnToggleDraw: document.getElementById("btn-toggle-draw"),
     btnToggleCardEdit: document.getElementById("btn-toggle-card-edit"),
     btnCardPin: document.getElementById("btn-card-pin"),
     btnCardDelete: document.getElementById("btn-card-delete"),
     btnCloseCardModal: document.getElementById("btn-close-card-modal"),
+    cardSearchBar: document.getElementById("card-search-bar"),
+    cardSearchInput: document.getElementById("card-search-input"),
+    cardSearchCount: document.getElementById("card-search-count"),
+    btnCardSearchPrev: document.getElementById("btn-card-search-prev"),
+    btnCardSearchNext: document.getElementById("btn-card-search-next"),
+    btnCloseCardSearch: document.getElementById("btn-close-card-search"),
     drawToolbar: document.getElementById("draw-toolbar"),
     drawToolGroup: document.getElementById("draw-tool-group"),
     drawColorGroup: document.getElementById("draw-color-group"),
@@ -1818,11 +1828,13 @@
       if (targetCategory !== "全部" && cat !== targetCategory) return false;
       if (state.onlyPinned && !card.pinned) return false;
       if (!q) return true;
+      const annText = (card.annotations || []).map(a => `${a.quote || ""} ${a.note || ""}`).join(" ");
       const haystack = [
         card.title,
         cat,
         card.summary,
         card.content,
+        annText,
         ...(card.tags || [])
       ].join(" ").toLowerCase();
       return haystack.includes(q);
@@ -1894,6 +1906,27 @@
     }).join("");
   }
 
+  function highlightSearchText(raw, query) {
+    const str = String(raw || "");
+    const q = String(query || "").trim();
+    if (!q) return escapeHtml(str);
+    const lowerStr = str.toLowerCase();
+    const lowerQ = q.toLowerCase();
+    let out = "";
+    let pos = 0;
+    while (pos < str.length) {
+      const idx = lowerStr.indexOf(lowerQ, pos);
+      if (idx === -1) {
+        out += escapeHtml(str.slice(pos));
+        break;
+      }
+      out += escapeHtml(str.slice(pos, idx));
+      out += `<mark class="search-hit">${escapeHtml(str.slice(idx, idx + q.length))}</mark>`;
+      pos = idx + q.length;
+    }
+    return out;
+  }
+
   function renderSingleCardHtml(card) {
     const cat = card.category || "未分类";
     const group = getCategoryGroup(cat);
@@ -1902,6 +1935,7 @@
     const summary = card.summary || stripMarkdown(card.content).slice(0, 110) || "暂无摘要";
     const tagsHtml = (card.tags || []).slice(0, 3).map(t => `<span class="tag">#${escapeHtml(t)}</span>`).join("");
     const pinHtml = card.pinned ? `<span class="card-pin-badge">✦ 置顶</span>` : "";
+    const q = state.search.trim();
 
     return `
       <article class="knowledge-card ${card.pinned ? "pinned" : ""}" data-card-id="${escapeHtml(card.id)}" data-group="${group.key}" tabindex="0">
@@ -1913,8 +1947,8 @@
             ${pinHtml}
           </div>
         </div>
-        <h3 class="card-title">${escapeHtml(card.title)}</h3>
-        <p class="card-summary">${escapeHtml(summary)}</p>
+        <h3 class="card-title">${highlightSearchText(card.title, q)}</h3>
+        <p class="card-summary">${highlightSearchText(summary, q)}</p>
         <div class="card-footer">
           <div class="card-tags">${tagsHtml}</div>
           <span class="card-date">${formatDate(card.updatedAt || card.createdAt)}</span>
@@ -1966,6 +2000,15 @@
 
     const activeCategory = state.expandedCategory || state.selectedCategory;
     const allCatCards = getFilteredCards(activeCategory);
+
+    if (els.searchStatusBar) {
+      if (isSearching) {
+        els.searchStatusText.textContent = `检索关键字「${state.search.trim()}」· 在当前界域命中 ${allCatCards.length} 枚密文`;
+        els.searchStatusBar.classList.remove("hidden");
+      } else {
+        els.searchStatusBar.classList.add("hidden");
+      }
+    }
 
     // 引导栏：仅在堆叠模式下展开了特定分类时展示
     const showBreadcrumb = state.viewMode === "stack" && activeCategory !== "全部";
@@ -2102,8 +2145,10 @@
 
     if (editMode || !card) {
       setDrawMode(false);
+      closeCardSearch(false);
       els.cardReadView.classList.add("hidden");
       els.cardEditForm.classList.remove("hidden");
+      els.btnToggleCardSearch.classList.add("hidden");
       els.btnToggleDraw.classList.add("hidden");
       els.btnToggleCardEdit.classList.toggle("hidden", !card);
       els.btnToggleCardEdit.textContent = "预览";
@@ -2131,6 +2176,7 @@
       setDrawMode(false);
       els.cardEditForm.classList.add("hidden");
       els.cardReadView.classList.remove("hidden");
+      els.btnToggleCardSearch.classList.remove("hidden");
       els.btnToggleDraw.classList.remove("hidden");
       els.btnToggleCardEdit.classList.remove("hidden");
       els.btnToggleCardEdit.textContent = "编辑";
@@ -2163,6 +2209,18 @@
       hydrateGitHubImages(els.cardReadContent);
       hydrateGitHubEmbeds(els.cardReadContent);
       renderCardDrawings(card);
+      if (cardSearchState.open && cardSearchState.query) {
+        applyInCardSearchHighlights(false);
+      } else if (state.search.trim()) {
+        // 如果是从全局搜索点进卡片，自动打开卡片内查找并高亮关键字
+        cardSearchState.open = true;
+        cardSearchState.query = state.search.trim();
+        els.cardSearchInput.value = cardSearchState.query;
+        els.cardSearchBar.classList.remove("hidden");
+        applyInCardSearchHighlights(false);
+      } else {
+        closeCardSearch(false);
+      }
     }
 
     restoreCardModalSize();
@@ -2172,11 +2230,138 @@
 
   function closeCardModal() {
     setDrawMode(false);
+    closeCardSearch(false);
     hideAllAnnotationOverlays();
     els.cardModal.classList.add("hidden");
     state.activeCardId = null;
     state.isEditingCard = false;
     state.promotingEssayId = null;
+  }
+
+  // ==================== 密文板内部关键字查找与高亮 ====================
+  const cardSearchState = {
+    open: false,
+    query: "",
+    hits: [],
+    index: -1
+  };
+
+  function openCardSearch(prefill = null) {
+    if (state.isEditingCard || !state.activeCardId) return;
+    cardSearchState.open = true;
+    if (prefill !== null) {
+      cardSearchState.query = prefill;
+      els.cardSearchInput.value = prefill;
+    }
+    els.cardSearchBar.classList.remove("hidden");
+    applyInCardSearchHighlights(false);
+    setTimeout(() => {
+      els.cardSearchInput.focus();
+      els.cardSearchInput.select();
+    }, 10);
+  }
+
+  function closeCardSearch(rerender = true) {
+    const wasActive = cardSearchState.open || cardSearchState.query;
+    cardSearchState.open = false;
+    cardSearchState.query = "";
+    cardSearchState.hits = [];
+    cardSearchState.index = -1;
+    if (els.cardSearchBar) els.cardSearchBar.classList.add("hidden");
+    if (els.cardSearchInput) els.cardSearchInput.value = "";
+    if (els.cardSearchCount) els.cardSearchCount.textContent = "0 / 0";
+    if (rerender && wasActive) {
+      refreshActiveCardAnnotationsView();
+    }
+  }
+
+  function applyInCardSearchHighlights(scrollToFirst = true) {
+    refreshActiveCardAnnotationsView();
+    const q = (cardSearchState.query || "").trim();
+    cardSearchState.hits = [];
+    cardSearchState.index = -1;
+
+    if (!q) {
+      els.cardSearchCount.textContent = "0 / 0";
+      return;
+    }
+
+    const targets = [els.cardReadTitle, els.cardReadSummary, els.cardReadContent].filter(el => el && !el.classList.contains("hidden"));
+    const lowerQ = q.toLowerCase();
+
+    targets.forEach(container => {
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
+          if (node.parentElement?.closest(".md-html-embed, .katex, script, style, mark.search-hit")) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+
+      const textNodes = [];
+      let n;
+      while ((n = walker.nextNode())) textNodes.push(n);
+
+      textNodes.forEach(node => {
+        const text = node.nodeValue;
+        const lower = text.toLowerCase();
+        const matchIndices = [];
+        let pos = 0;
+        while (pos <= lower.length - lowerQ.length) {
+          const idx = lower.indexOf(lowerQ, pos);
+          if (idx === -1) break;
+          matchIndices.push(idx);
+          pos = idx + lowerQ.length;
+        }
+        if (!matchIndices.length) return;
+
+        // 从后往前拆分并包裹高亮，保持偏移正确
+        for (let i = matchIndices.length - 1; i >= 0; i--) {
+          const idx = matchIndices[i];
+          const hitNode = idx > 0 ? node.splitText(idx) : node;
+          if (lowerQ.length < hitNode.nodeValue.length) {
+            hitNode.splitText(lowerQ.length);
+          }
+          const mark = document.createElement("mark");
+          mark.className = "search-hit";
+          hitNode.parentNode.insertBefore(mark, hitNode);
+          mark.appendChild(hitNode);
+        }
+      });
+    });
+
+    cardSearchState.hits = Array.from(els.cardReadStage.querySelectorAll("mark.search-hit"));
+    if (cardSearchState.hits.length > 0) {
+      cardSearchState.index = 0;
+      updateActiveCardSearchHit(scrollToFirst);
+    } else {
+      els.cardSearchCount.textContent = "0 / 0";
+    }
+  }
+
+  function updateActiveCardSearchHit(shouldScroll = true) {
+    const total = cardSearchState.hits.length;
+    if (!total) {
+      els.cardSearchCount.textContent = "0 / 0";
+      return;
+    }
+    cardSearchState.hits.forEach((el, idx) => {
+      el.classList.toggle("active-hit", idx === cardSearchState.index);
+    });
+    els.cardSearchCount.textContent = `${cardSearchState.index + 1} / ${total}`;
+    if (shouldScroll) {
+      const active = cardSearchState.hits[cardSearchState.index];
+      active?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
+
+  function jumpCardSearchHit(delta) {
+    const total = cardSearchState.hits.length;
+    if (!total) return;
+    cardSearchState.index = (cardSearchState.index + delta + total) % total;
+    updateActiveCardSearchHit(true);
   }
 
   // ==================== 手绘荧光笔与简单图形标注引擎 ====================
@@ -2578,6 +2763,7 @@
   // ==================== 划词批注 & 悬停显示 ====================
   let pendingAnnotation = null; // { mode: 'create'|'edit', annId?, quote, rect }
   let activeTooltipAnnId = null;
+  let activeTooltipOccIdx = null;
   let tooltipHideTimer = null;
 
   function hideSelectionBtn() {
@@ -2593,6 +2779,7 @@
     clearTimeout(tooltipHideTimer);
     els.annotationTooltip.classList.add("hidden");
     activeTooltipAnnId = null;
+    activeTooltipOccIdx = null;
   }
 
   function hideAllAnnotationOverlays() {
@@ -2648,30 +2835,47 @@
         nodes.push({ node: cur, start, end: fullText.length });
       }
 
-      const matchIdx = fullText.indexOf(quote);
-      if (matchIdx === -1) return;
-      const matchEnd = matchIdx + quote.length;
-
-      // 逆序包裹，避免拆分节点影响后续偏移量
-      for (let i = nodes.length - 1; i >= 0; i--) {
-        const item = nodes[i];
-        if (item.end <= matchIdx || item.start >= matchEnd) continue;
-
-        const sliceStart = Math.max(0, matchIdx - item.start);
-        const sliceEnd = Math.min(item.node.nodeValue.length, matchEnd - item.start);
-        if (sliceStart >= sliceEnd) continue;
-
-        const targetNode = sliceStart > 0 ? item.node.splitText(sliceStart) : item.node;
-        if (sliceEnd - sliceStart < targetNode.nodeValue.length) {
-          targetNode.splitText(sliceEnd - sliceStart);
+      // 匹配本密文板下全部相同字段，同时跳过手动单独删除过的出现位置
+      const excluded = new Set(Array.isArray(ann.excludedOccurrences) ? ann.excludedOccurrences : []);
+      const matches = [];
+      let searchFrom = 0;
+      let occIdx = 0;
+      while (searchFrom <= fullText.length - quote.length) {
+        const idx = fullText.indexOf(quote, searchFrom);
+        if (idx === -1) break;
+        if (!excluded.has(occIdx)) {
+          matches.push({ start: idx, end: idx + quote.length, occIdx });
         }
+        occIdx++;
+        searchFrom = idx + quote.length;
+      }
 
-        const mark = document.createElement("mark");
-        mark.className = "md-annotation";
-        mark.dataset.annId = ann.id;
-        mark.tabIndex = 0;
-        targetNode.parentNode.insertBefore(mark, targetNode);
-        mark.appendChild(targetNode);
+      if (!matches.length) return;
+
+      // 逆序包裹所有匹配项，确保文本节点拆分不影响前面偏移量
+      for (let m = matches.length - 1; m >= 0; m--) {
+        const { start: matchIdx, end: matchEnd, occIdx: curOcc } = matches[m];
+        for (let i = nodes.length - 1; i >= 0; i--) {
+          const item = nodes[i];
+          if (item.end <= matchIdx || item.start >= matchEnd) continue;
+
+          const sliceStart = Math.max(0, matchIdx - item.start);
+          const sliceEnd = Math.min(item.node.nodeValue.length, matchEnd - item.start);
+          if (sliceStart >= sliceEnd) continue;
+
+          const targetNode = sliceStart > 0 ? item.node.splitText(sliceStart) : item.node;
+          if (sliceEnd - sliceStart < targetNode.nodeValue.length) {
+            targetNode.splitText(sliceEnd - sliceStart);
+          }
+
+          const mark = document.createElement("mark");
+          mark.className = "md-annotation";
+          mark.dataset.annId = ann.id;
+          mark.dataset.occIdx = String(curOcc);
+          mark.tabIndex = 0;
+          targetNode.parentNode.insertBefore(mark, targetNode);
+          mark.appendChild(targetNode);
+        }
       }
     });
   }
@@ -2727,7 +2931,7 @@
         note,
         createdAt: now
       });
-      showToast("已添加批注，悬停高亮文字即可查看");
+      showToast("已添加批注，并同步至本密文板全部相同字段");
     }
 
     card.updatedAt = now;
@@ -2746,6 +2950,7 @@
 
     clearTimeout(tooltipHideTimer);
     activeTooltipAnnId = annId;
+    activeTooltipOccIdx = markEl.dataset.occIdx !== undefined ? Number(markEl.dataset.occIdx) : null;
     els.annotationTooltipBody.textContent = ann.note;
     els.annotationTooltipTime.textContent = formatDate(ann.updatedAt || ann.createdAt, true);
     positionFloatingEl(els.annotationTooltip, markEl.getBoundingClientRect(), true);
@@ -3031,12 +3236,40 @@
     els.tabEssays.addEventListener("click", () => switchView("essays"));
     els.btnTheme.addEventListener("click", toggleTheme);
 
-    // 全局搜索
+    // 全局搜索 & 清空
     els.globalSearch.addEventListener("input", (e) => {
       state.search = e.target.value;
       renderKnowledge();
       renderEssays();
     });
+
+    if (els.btnClearSearch) {
+      els.btnClearSearch.addEventListener("click", () => {
+        state.search = "";
+        els.globalSearch.value = "";
+        renderKnowledge();
+        renderEssays();
+      });
+    }
+
+    // 密文板内部关键字查找
+    els.btnToggleCardSearch.addEventListener("click", () => {
+      if (cardSearchState.open) closeCardSearch(true);
+      else openCardSearch();
+    });
+    els.btnCloseCardSearch.addEventListener("click", () => closeCardSearch(true));
+    els.cardSearchInput.addEventListener("input", (e) => {
+      cardSearchState.query = e.target.value;
+      applyInCardSearchHighlights(true);
+    });
+    els.cardSearchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        jumpCardSearchHit(e.shiftKey ? -1 : 1);
+      }
+    });
+    els.btnCardSearchPrev.addEventListener("click", () => jumpCardSearchHit(-1));
+    els.btnCardSearchNext.addEventListener("click", () => jumpCardSearchHit(1));
 
     // 视图模式切换（堆叠 / 平铺）
     els.btnModeStack.addEventListener("click", () => setViewMode("stack"));
@@ -3524,12 +3757,30 @@
     els.btnDeleteAnnotation.addEventListener("click", () => {
       const card = getActiveCard();
       if (!card || !Array.isArray(card.annotations) || !activeTooltipAnnId) return;
-      card.annotations = card.annotations.filter(a => a.id !== activeTooltipAnnId);
+      const ann = card.annotations.find(a => a.id === activeTooltipAnnId);
+      if (!ann) return;
+
+      // 统计当前卡片内该条批注仍高亮展示的出现次数（不同节点可能共用 occIdx，用 Set 去重）
+      const activeOccs = new Set(
+        Array.from(els.cardReadContent.querySelectorAll(`mark.md-annotation[data-ann-id="${CSS.escape(ann.id)}"]`))
+          .map(el => el.dataset.occIdx)
+      );
+
+      if (activeOccs.size > 1 && activeTooltipOccIdx !== null && !Number.isNaN(activeTooltipOccIdx)) {
+        if (!Array.isArray(ann.excludedOccurrences)) ann.excludedOccurrences = [];
+        if (!ann.excludedOccurrences.includes(activeTooltipOccIdx)) {
+          ann.excludedOccurrences.push(activeTooltipOccIdx);
+        }
+        showToast("已仅删除当前字段的批注");
+      } else {
+        card.annotations = card.annotations.filter(a => a.id !== activeTooltipAnnId);
+        showToast("已删除该条批注");
+      }
+
       card.updatedAt = new Date().toISOString();
       saveData();
       hideAnnotationTooltip();
       refreshActiveCardAnnotationsView();
-      showToast("已删除该条批注");
     });
 
     document.addEventListener("mousedown", (e) => {
@@ -3548,10 +3799,26 @@
       const tag = document.activeElement?.tagName;
       const inInput = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") {
+        if (!els.cardModal.classList.contains("hidden") && !state.isEditingCard) {
+          e.preventDefault();
+          openCardSearch();
+          return;
+        }
+      }
+
       if (e.key === "/" && !inInput) {
         e.preventDefault();
-        els.globalSearch.focus();
+        if (!els.cardModal.classList.contains("hidden") && !state.isEditingCard) {
+          openCardSearch();
+        } else {
+          els.globalSearch.focus();
+        }
       } else if (e.key === "Escape") {
+        if (cardSearchState.open) {
+          closeCardSearch(true);
+          return;
+        }
         if (drawState.active) {
           setDrawMode(false);
           return;
