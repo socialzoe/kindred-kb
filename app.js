@@ -1727,7 +1727,6 @@
     petPopover: document.getElementById("pet-popover"),
     petEnabledChk: document.getElementById("pet-enabled-chk"),
     petModeOptions: document.getElementById("pet-mode-options"),
-    petPosOptions: document.getElementById("pet-pos-options"),
     petSkinOptions: document.getElementById("pet-skin-options"),
     petSizeRange: document.getElementById("pet-size-range"),
     petSizeVal: document.getElementById("pet-size-val"),
@@ -4485,16 +4484,15 @@
     try {
       const saved = JSON.parse(localStorage.getItem(PET_CFG_KEY) || "null");
       const rawSize = Number(saved?.size);
-      const size = Number.isFinite(rawSize) ? Math.min(260, Math.max(90, rawSize)) : 150;
+      const size = Number.isFinite(rawSize) ? Math.min(360, Math.max(120, rawSize)) : 190;
       return {
         enabled: saved?.enabled !== false,
         mode: saved?.mode === "quiet" ? "quiet" : "patrol",
-        position: saved?.position === "modal" ? "modal" : "corner",
         skin: PET_SKINS[saved?.skin] ? saved.skin : "default",
         size
       };
     } catch {
-      return { enabled: true, mode: "patrol", position: "corner", skin: "default", size: 150 };
+      return { enabled: true, mode: "patrol", skin: "default", size: 190 };
     }
   }
 
@@ -4528,14 +4526,21 @@
 
   function playPetOneShot(name, fallback = "Relax") {
     if (!petState.animState || !petState.availableAnims.has(name)) return;
+    // 触发摸头或反馈动作时立刻停下脚步，防止一边做动作一边平移
+    petState.vx = 0;
+    petState.aiPhase = "interact";
+    petState.aiTimer = 2.6;
     petState.currentAnim = name;
     petState.animState.setAnimation(0, name, false);
     petState.animState.addAnimation(0, petState.availableAnims.has(fallback) ? fallback : "Relax", true, 0);
     setTimeout(() => {
       if (petState.currentAnim === name) {
         petState.currentAnim = fallback;
+        if (petState.aiPhase === "interact") {
+          petState.aiPhase = fallback === "Sit" ? "sit" : "relax";
+        }
       }
-    }, 1800);
+    }, 2000);
   }
 
   function notifyPetEvent(type) {
@@ -4573,27 +4578,16 @@
   }
 
   function getPetBoundsRange() {
-    const size = petState.cfg.size || 150;
-    const modalOpen = els.cardModal && !els.cardModal.classList.contains("hidden") && els.cardModalPanel;
-    if (petState.cfg.position === "modal" && modalOpen) {
-      const r = els.cardModalPanel.getBoundingClientRect();
-      return {
-        minX: Math.max(8, r.left + 8),
-        maxX: Math.min(window.innerWidth - size - 8, r.right - size - 8),
-        anchorY: Math.max(4, r.top - size + Math.round(size * 0.14)),
-        onModal: true
-      };
-    }
+    const size = petState.cfg.size || 190;
     return {
       minX: 14,
       maxX: Math.max(14, window.innerWidth - size - 16),
-      anchorY: window.innerHeight - size - 10,
-      onModal: false
+      anchorY: window.innerHeight - size - 10
     };
   }
 
   function applyPetSize() {
-    const size = petState.cfg.size || 150;
+    const size = petState.cfg.size || 190;
     if (els.petContainer) {
       els.petContainer.style.width = `${size}px`;
       els.petContainer.style.height = `${size}px`;
@@ -4607,14 +4601,11 @@
 
   function snapPetToAnchor() {
     if (!els.petContainer) return;
-    const size = petState.cfg.size || 150;
+    const size = petState.cfg.size || 190;
     const b = getPetBoundsRange();
-    if (petState.cfg.position === "corner" && petState.customCornerPos && !b.onModal) {
+    if (petState.customCornerPos) {
       petState.x = Math.min(b.maxX, Math.max(b.minX, petState.customCornerPos.x));
       petState.y = Math.min(window.innerHeight - size, Math.max(48, petState.customCornerPos.y));
-    } else if (b.onModal) {
-      petState.x = Math.min(b.maxX, Math.max(b.minX, b.maxX - 18));
-      petState.y = b.anchorY;
     } else {
       petState.x = b.maxX;
       petState.y = b.anchorY;
@@ -4686,7 +4677,7 @@
       petState.loadedSkin = skinKey;
       petState.currentAnim = "";
 
-      // 采样全部动作（Relax / Move / Sit / Sleep / Interact / Special）的并集包围盒，防止尾巴、箭矢或坐下时脚部被裁剪
+      // 采样常态核心动作（Relax / Move / Sit / Sleep）的并集包围盒，避免 Special 特效骨骼拉大视野导致小人过小
       const offset = new spine.Vector2();
       const size = new spine.Vector2();
       let minX = Infinity;
@@ -4694,10 +4685,14 @@
       let minY = Infinity;
       let maxY = -Infinity;
 
+      const fitNames = new Set(["Relax", "Move", "Sit", "Sleep"]);
+      const fitAnims = skelData.animations.filter(a => fitNames.has(a.name));
+      const targetAnims = fitAnims.length ? fitAnims : skelData.animations;
+
       skeleton.scaleX = 1;
-      for (const anim of skelData.animations) {
+      for (const anim of targetAnims) {
         const dur = anim.duration || 0;
-        const samples = dur > 0 ? [0, dur * 0.25, dur * 0.5, dur * 0.75] : [0];
+        const samples = dur > 0 ? [0, dur * 0.35, dur * 0.7] : [0];
         for (const t of samples) {
           skeleton.setToSetupPose();
           animState.setAnimation(0, anim.name, false);
@@ -4715,14 +4710,14 @@
       }
 
       if (!Number.isFinite(minX)) {
-        minX = -220; maxX = 220; minY = -20; maxY = 420;
+        minX = -160; maxX = 160; minY = -10; maxY = 320;
       }
 
-      // 以骨骼原点 x=0 为中心对称取景，保证转身 (scaleX = ±1) 时尾巴与箭羽也绝不越界
-      const halfW = Math.max(Math.abs(minX), Math.abs(maxX), 180) * 1.12;
-      const totalH = (maxY - minY) * 1.14;
+      // 以骨骼原点 x=0 为中心紧凑对称取景，保证全身完整且小人饱满清晰
+      const halfW = Math.max(Math.abs(minX), Math.abs(maxX), 110) * 1.04;
+      const totalH = (maxY - minY) * 1.06;
       const span = Math.max(halfW * 2, totalH);
-      const padBottom = Math.max(24, span * 0.06);
+      const padBottom = Math.max(12, span * 0.03);
       petState.mvp.ortho2d(-span / 2, minY - padBottom, span, span);
 
       skeleton.setToSetupPose();
@@ -4758,15 +4753,10 @@
         const hour = new Date().getHours();
         const isLateNight = hour >= 23 || hour < 6;
 
-        // 弹窗上沿模式下，跟随弹窗实时对齐 Y 坐标
-        if (b.onModal) {
-          petState.y = b.anchorY;
-        }
-
         if (petState.cfg.mode === "quiet") {
           petState.vx = 0;
           if ((idleMs > 45000 || (isLateNight && idleMs > 12000)) && petState.availableAnims.has("Sleep")) {
-            if (petState.aiPhase !== "sleep") {
+            if (petState.aiPhase !== "sleep" && petState.aiPhase !== "interact") {
               petState.aiPhase = "sleep";
               setPetAnim("Sleep", true);
             }
@@ -4775,9 +4765,11 @@
             setPetAnim("Sit", true);
           }
         } else {
-          // 巡逻模式：散步、站立、偶发坐下/打盹
+          // 巡逻模式：散步、站立、偶发坐下/打盹（interact 期间保持静止）
           petState.aiTimer -= dt;
-          if (idleMs > 60000 && petState.availableAnims.has("Sleep")) {
+          if (petState.aiPhase === "interact") {
+            petState.vx = 0;
+          } else if (idleMs > 60000 && petState.availableAnims.has("Sleep")) {
             if (petState.aiPhase !== "sleep") {
               petState.aiPhase = "sleep";
               petState.vx = 0;
@@ -4862,17 +4854,14 @@
     els.petModeOptions?.querySelectorAll("button[data-pet-mode]").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.petMode === petState.cfg.mode);
     });
-    els.petPosOptions?.querySelectorAll("button[data-pet-pos]").forEach(btn => {
-      btn.classList.toggle("active", btn.dataset.petPos === petState.cfg.position);
-    });
     els.petSkinOptions?.querySelectorAll("button[data-pet-skin]").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.petSkin === petState.cfg.skin);
     });
     if (els.petSizeRange) {
-      els.petSizeRange.value = String(petState.cfg.size || 150);
+      els.petSizeRange.value = String(petState.cfg.size || 190);
     }
     if (els.petSizeVal) {
-      els.petSizeVal.textContent = `${petState.cfg.size || 150}px`;
+      els.petSizeVal.textContent = `${petState.cfg.size || 190}px`;
     }
     applyPetSize();
   }
@@ -4949,17 +4938,6 @@
       showToast(petState.cfg.mode === "quiet" ? "提丰：安静蹲守模式" : "提丰：自由巡逻模式");
     });
 
-    els.petPosOptions?.addEventListener("click", (e) => {
-      const btn = e.target.closest("button[data-pet-pos]");
-      if (!btn) return;
-      petState.cfg.position = btn.dataset.petPos;
-      petState.customCornerPos = null;
-      savePetCfg();
-      syncPetUi();
-      snapPetToAnchor();
-      showToast(petState.cfg.position === "modal" ? "打开密文板时将站在弹窗顶边" : "已停靠在屏幕右下角");
-    });
-
     els.petSkinOptions?.addEventListener("click", (e) => {
       const btn = e.target.closest("button[data-pet-skin]");
       if (!btn) return;
@@ -4972,7 +4950,7 @@
     });
 
     els.petSizeRange?.addEventListener("input", (e) => {
-      petState.cfg.size = Number(e.target.value) || 150;
+      petState.cfg.size = Number(e.target.value) || 190;
       savePetCfg();
       syncPetUi();
       snapPetToAnchor();
@@ -5017,9 +4995,7 @@
         const wasMoved = petState.dragging.moved;
         petState.dragging = null;
         if (wasMoved) {
-          if (petState.cfg.position === "corner") {
-            petState.customCornerPos = { x: petState.x, y: petState.y };
-          }
+          petState.customCornerPos = { x: petState.x, y: petState.y };
         } else {
           // 单击摸头互动
           const anim = (petState.availableAnims.has("Special") && Math.random() < 0.35) ? "Special" : "Interact";
