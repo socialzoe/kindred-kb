@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KINDRED · 银凇密文知识库</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="styles.css?v=20261211-5">
+  <link rel="stylesheet" href="styles.css?v=20261211-6">
 </head>
 <body>
   <!-- 极北风雪微粒层 -->
@@ -280,7 +280,7 @@
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           </button>
 
-          <button class="icon-btn" id="btn-snow-toggle" title="开启/关闭文字积雪动画" aria-label="开启/关闭文字积雪动画" aria-pressed="false">
+          <button class="icon-btn" id="btn-snow-toggle" title="开启/关闭下雪与文字积雪" aria-label="开启/关闭下雪与文字积雪" aria-pressed="false">
             <span aria-hidden="true">❄</span>
           </button>
 
@@ -465,7 +465,7 @@
           <h2 id="card-modal-title">知识密文</h2>
         </div>
         <div class="modal-header-actions">
-          <button class="btn-ghost" id="btn-toggle-snow-clear" title="清理当前密文板上的积雪">🧹 清雪</button>
+          <button class="btn-ghost" id="btn-snow-clear" title="一键清理当前密文板上的全部积雪">🧹 清雪</button>
           <button class="btn-ghost" id="btn-toggle-paper" title="切换阅读纸张质感">📜 纸张</button>
           <button class="btn-ghost" id="btn-toggle-card-search" title="在当前密文板内查找关键字 (Ctrl+F)">🔍 查找</button>
           <button class="btn-ghost" id="btn-toggle-draw" title="开启/关闭手绘荧光笔与图形标注">🖍 荧光笔</button>
@@ -480,13 +480,6 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
-      </div>
-
-      <!-- 清理积雪选项条 -->
-      <div class="paper-style-bar hidden" id="snow-clear-bar" role="group" aria-label="清理积雪">
-        <span class="paper-bar-label">清理积雪：</span>
-        <button type="button" class="draw-btn" id="btn-snow-clear-half">融化一半</button>
-        <button type="button" class="draw-btn danger-text" id="btn-snow-clear-all">全部清理</button>
       </div>
 
       <!-- 阅读纸张质感切换条 -->
@@ -779,7 +772,7 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-  <script src="data.js?v=20261211-5"></script>
-  <script src="app.js?v=20261211-5"></script>
+  <script src="data.js?v=20261211-6"></script>
+  <script src="app.js?v=20261211-6"></script>
 </body>
 </html>

@@ -1474,6 +1474,11 @@
   }
 
   // ==================== 极北风雪粒子画布 ====================
+  const bgSnowControl = {
+    start: () => {},
+    stop: () => {}
+  };
+
   function initSnowCanvas() {
     const canvas = document.getElementById("snow-canvas");
     if (!canvas) return;
@@ -1484,6 +1489,7 @@
     let width = 0;
     let height = 0;
     let particles = [];
+    let rafId = null;
 
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1506,6 +1512,11 @@
     }
 
     function drawFrame(t) {
+      if (!textSnow.enabled) {
+        rafId = null;
+        ctx.clearRect(0, 0, width, height);
+        return;
+      }
       ctx.clearRect(0, 0, width, height);
       const isDark = document.documentElement.getAttribute("data-theme") === "dark";
       const rgb = isDark ? "205, 232, 248" : "76, 118, 146";
@@ -1530,13 +1541,33 @@
       }
 
       if (!reduceMotion) {
-        requestAnimationFrame(drawFrame);
+        rafId = requestAnimationFrame(drawFrame);
       }
     }
 
+    bgSnowControl.start = () => {
+      if (rafId) return;
+      canvas.classList.remove("hidden");
+      resize();
+      rafId = requestAnimationFrame(drawFrame);
+    };
+
+    bgSnowControl.stop = () => {
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      ctx.clearRect(0, 0, width, height);
+      canvas.classList.add("hidden");
+    };
+
     resize();
     window.addEventListener("resize", resize);
-    requestAnimationFrame(drawFrame);
+    if (textSnow.enabled) {
+      rafId = requestAnimationFrame(drawFrame);
+    } else {
+      canvas.classList.add("hidden");
+    }
   }
 
   // ==================== DOM 引用 ====================
@@ -1633,10 +1664,7 @@
     cardModalPanel: document.getElementById("card-modal-panel"),
     cardModalModeBadge: document.getElementById("card-modal-mode-badge"),
     cardModalTitle: document.getElementById("card-modal-title"),
-    btnToggleSnowClear: document.getElementById("btn-toggle-snow-clear"),
-    snowClearBar: document.getElementById("snow-clear-bar"),
-    btnSnowClearHalf: document.getElementById("btn-snow-clear-half"),
-    btnSnowClearAll: document.getElementById("btn-snow-clear-all"),
+    btnSnowClear: document.getElementById("btn-snow-clear"),
     btnTogglePaper: document.getElementById("btn-toggle-paper"),
     paperStyleBar: document.getElementById("paper-style-bar"),
     btnToggleCardSearch: document.getElementById("btn-toggle-card-search"),
@@ -2157,13 +2185,11 @@
       setDrawMode(false);
       stopTextSnow();
       closeCardSearch(false);
-      els.snowClearBar?.classList.add("hidden");
-      els.btnToggleSnowClear?.classList.remove("active-draw");
       els.paperStyleBar?.classList.add("hidden");
       els.btnTogglePaper?.classList.remove("active-draw");
       els.cardReadView.classList.add("hidden");
       els.cardEditForm.classList.remove("hidden");
-      els.btnToggleSnowClear?.classList.add("hidden");
+      els.btnSnowClear?.classList.add("hidden");
       els.btnTogglePaper?.classList.add("hidden");
       els.btnToggleCardSearch.classList.add("hidden");
       els.btnToggleDraw.classList.add("hidden");
@@ -2193,7 +2219,7 @@
       setDrawMode(false);
       els.cardEditForm.classList.add("hidden");
       els.cardReadView.classList.remove("hidden");
-      els.btnToggleSnowClear?.classList.toggle("hidden", !textSnow.enabled);
+      els.btnSnowClear?.classList.toggle("hidden", !textSnow.enabled);
       els.btnTogglePaper?.classList.remove("hidden");
       els.btnToggleCardSearch.classList.remove("hidden");
       els.btnToggleDraw.classList.remove("hidden");
@@ -2254,8 +2280,6 @@
     setDrawMode(false);
     stopTextSnow();
     closeCardSearch(false);
-    els.snowClearBar?.classList.add("hidden");
-    els.btnToggleSnowClear?.classList.remove("active-draw");
     els.paperStyleBar?.classList.add("hidden");
     els.btnTogglePaper?.classList.remove("active-draw");
     hideAllAnnotationOverlays();
@@ -2767,14 +2791,10 @@
     if (els.btnSnowToggle) {
       els.btnSnowToggle.classList.toggle("active-snow", textSnow.enabled);
       els.btnSnowToggle.setAttribute("aria-pressed", textSnow.enabled ? "true" : "false");
-      els.btnSnowToggle.title = textSnow.enabled ? "文字积雪：已开启（点击关闭）" : "文字积雪：已关闭（点击开启）";
+      els.btnSnowToggle.title = textSnow.enabled ? "下雪与文字积雪：已开启（点击关闭）" : "下雪与文字积雪：已关闭（点击开启）";
     }
-    if (els.btnToggleSnowClear && !state.isEditingCard && !els.cardModal.classList.contains("hidden")) {
-      els.btnToggleSnowClear.classList.toggle("hidden", !textSnow.enabled);
-    }
-    if (!textSnow.enabled) {
-      els.snowClearBar?.classList.add("hidden");
-      els.btnToggleSnowClear?.classList.remove("active-draw");
+    if (els.btnSnowClear && !state.isEditingCard && !els.cardModal.classList.contains("hidden")) {
+      els.btnSnowClear.classList.toggle("hidden", !textSnow.enabled);
     }
   }
 
@@ -2986,20 +3006,11 @@
     }
   }
 
-  function meltHalfTextSnow() {
-    textSnow.shelves.forEach(sh => {
-      for (let b = 0; b < sh.snowH.length; b++) {
-        sh.snowH[b] *= 0.5;
-      }
-    });
-    showToast("已清理一半文字积雪");
-  }
-
   function clearAllTextSnow() {
     textSnow.shelves.forEach(sh => {
       sh.snowH.fill(0);
     });
-    showToast("已全部清理文字积雪");
+    showToast("已清理当前密文板积雪");
   }
 
   function startTextSnow() {
@@ -3122,26 +3133,24 @@
         localStorage.setItem(SNOW_ACC_KEY, textSnow.enabled ? "true" : "false");
         syncSnowToggleUi();
         if (textSnow.enabled) {
+          bgSnowControl.start();
           if (!els.cardModal.classList.contains("hidden") && !state.isEditingCard) {
             startTextSnow();
           }
-          showToast("已开启文字积雪：雪花将贴合字形逐渐堆积");
+          showToast("已开启下雪与文字积雪");
         } else {
+          bgSnowControl.stop();
           stopTextSnow();
-          showToast("已关闭文字积雪");
+          showToast("已关闭下雪");
         }
       });
     }
 
-    if (els.btnToggleSnowClear && els.snowClearBar) {
-      els.btnToggleSnowClear.addEventListener("click", () => {
+    if (els.btnSnowClear) {
+      els.btnSnowClear.addEventListener("click", () => {
         if (!textSnow.enabled || state.isEditingCard || !state.activeCardId) return;
-        const willOpen = els.snowClearBar.classList.contains("hidden");
-        els.snowClearBar.classList.toggle("hidden", !willOpen);
-        els.btnToggleSnowClear.classList.toggle("active-draw", willOpen);
+        clearAllTextSnow();
       });
-      els.btnSnowClearHalf?.addEventListener("click", meltHalfTextSnow);
-      els.btnSnowClearAll?.addEventListener("click", clearAllTextSnow);
     }
   }
 
