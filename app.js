@@ -2808,12 +2808,23 @@
     el.style.top = `${Math.round(top)}px`;
   }
 
+  function getAnnotationColorIndex(quote) {
+    const str = String(quote || "").trim();
+    let hash = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      hash ^= str.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0) % 10;
+  }
+
   function applyCardAnnotations(container, annotations) {
     if (!container || !Array.isArray(annotations) || !annotations.length) return;
 
     annotations.forEach(ann => {
       const quote = String(ann?.quote || "").trim();
       if (!quote) return;
+      const colorIdx = String(getAnnotationColorIndex(quote));
 
       // 收集尚未被标记的纯文本节点
       const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
@@ -2872,6 +2883,7 @@
           mark.className = "md-annotation";
           mark.dataset.annId = ann.id;
           mark.dataset.occIdx = String(curOcc);
+          mark.setAttribute("data-ann-color", colorIdx);
           mark.tabIndex = 0;
           targetNode.parentNode.insertBefore(mark, targetNode);
           mark.appendChild(targetNode);
@@ -2951,6 +2963,7 @@
     clearTimeout(tooltipHideTimer);
     activeTooltipAnnId = annId;
     activeTooltipOccIdx = markEl.dataset.occIdx !== undefined ? Number(markEl.dataset.occIdx) : null;
+    els.annotationTooltip.setAttribute("data-ann-color", String(getAnnotationColorIndex(ann.quote)));
     els.annotationTooltipBody.textContent = ann.note;
     els.annotationTooltipTime.textContent = formatDate(ann.updatedAt || ann.createdAt, true);
     positionFloatingEl(els.annotationTooltip, markEl.getBoundingClientRect(), true);

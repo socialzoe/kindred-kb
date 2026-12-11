@@ -2673,20 +2673,42 @@ mark.search-hit.active-hit {
   background: #FFFFFF;
 }
 
-/* ==================== 划词批注样式 ==================== */
+/* ==================== 划词批注样式（按词分配专属颜色） ==================== */
+[data-ann-color="0"] { --ann-color: #D97706; }
+[data-ann-color="1"] { --ann-color: #0284C7; }
+[data-ann-color="2"] { --ann-color: #059669; }
+[data-ann-color="3"] { --ann-color: #E11D48; }
+[data-ann-color="4"] { --ann-color: #7C3AED; }
+[data-ann-color="5"] { --ann-color: #0D9488; }
+[data-ann-color="6"] { --ann-color: #EA580C; }
+[data-ann-color="7"] { --ann-color: #4F46E5; }
+[data-ann-color="8"] { --ann-color: #DB2777; }
+[data-ann-color="9"] { --ann-color: #65A30D; }
+
+[data-theme="dark"] [data-ann-color="0"] { --ann-color: #FBBF24; }
+[data-theme="dark"] [data-ann-color="1"] { --ann-color: #38BDF8; }
+[data-theme="dark"] [data-ann-color="2"] { --ann-color: #34D399; }
+[data-theme="dark"] [data-ann-color="3"] { --ann-color: #FB7185; }
+[data-theme="dark"] [data-ann-color="4"] { --ann-color: #A78BFA; }
+[data-theme="dark"] [data-ann-color="5"] { --ann-color: #2DD4BF; }
+[data-theme="dark"] [data-ann-color="6"] { --ann-color: #FB923C; }
+[data-theme="dark"] [data-ann-color="7"] { --ann-color: #818CF8; }
+[data-theme="dark"] [data-ann-color="8"] { --ann-color: #F472B6; }
+[data-theme="dark"] [data-ann-color="9"] { --ann-color: #A3E635; }
+
 .markdown-body mark.md-annotation {
-  background: color-mix(in srgb, var(--pin-color) 20%, transparent);
+  background: color-mix(in srgb, var(--ann-color, var(--pin-color)) 22%, transparent);
   color: inherit;
-  padding: 1px 2px;
-  border-radius: 3px;
-  border-bottom: 2px dashed var(--pin-color);
+  padding: 1px 3px;
+  border-radius: 4px;
+  border-bottom: 2px dashed var(--ann-color, var(--pin-color));
   cursor: help;
   transition: background-color 0.16s ease;
 }
 
 .markdown-body mark.md-annotation:hover,
 .markdown-body mark.md-annotation:focus {
-  background: color-mix(in srgb, var(--pin-color) 34%, transparent);
+  background: color-mix(in srgb, var(--ann-color, var(--pin-color)) 38%, transparent);
   outline: none;
 }
 
@@ -2768,7 +2790,7 @@ mark.search-hit.active-hit {
   border-radius: var(--radius-sm);
   background: var(--surface-elevated);
   border: 1px solid var(--border-strong);
-  border-left: 3px solid var(--pin-color);
+  border-left: 3px solid var(--ann-color, var(--pin-color));
   box-shadow: var(--shadow-lg);
   animation: fadeIn 0.12s ease;
 }
