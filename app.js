@@ -6,6 +6,7 @@
   const VIEW_MODE_KEY = "kindred_kb_view_mode_v1";
   const MODAL_SIZE_KEY = "kindred_kb_modal_size_v1";
   const PAPER_STYLE_KEY = "kindred_kb_paper_v1";
+  const SNOW_ACC_KEY = "kindred_kb_snow_acc_v1";
   const GH_CONFIG_KEY = "kindred_kb_gh_config_v1";
   const GH_SHA_KEY = "kindred_kb_gh_sha_v1";
   const IS_LOCAL_HOST =
@@ -1575,6 +1576,7 @@
     btnAuthSubmit: document.getElementById("btn-auth-submit"),
     btnLocalOnly: document.getElementById("btn-local-only"),
     btnSyncStatus: document.getElementById("btn-sync-status"),
+    btnSnowToggle: document.getElementById("btn-snow-toggle"),
     syncDot: document.getElementById("sync-dot"),
     syncText: document.getElementById("sync-text"),
     syncSummaryBadge: document.getElementById("sync-summary-badge"),
@@ -1654,6 +1656,7 @@
     btnDrawDone: document.getElementById("btn-draw-done"),
     cardReadView: document.getElementById("card-read-view"),
     cardReadStage: document.getElementById("card-read-stage"),
+    textSnowCanvas: document.getElementById("text-snow-canvas"),
     cardDrawLayer: document.getElementById("card-draw-layer"),
     cardReadMeta: document.getElementById("card-read-meta"),
     cardReadTitle: document.getElementById("card-read-title"),
@@ -2148,6 +2151,7 @@
 
     if (editMode || !card) {
       setDrawMode(false);
+      stopTextSnow();
       closeCardSearch(false);
       els.paperStyleBar?.classList.add("hidden");
       els.btnTogglePaper?.classList.remove("active-draw");
@@ -2233,10 +2237,14 @@
     restoreCardModalSize();
     hideAllAnnotationOverlays();
     els.cardModal.classList.remove("hidden");
+    if (!editMode && card) {
+      requestAnimationFrame(() => startTextSnow());
+    }
   }
 
   function closeCardModal() {
     setDrawMode(false);
+    stopTextSnow();
     closeCardSearch(false);
     els.paperStyleBar?.classList.add("hidden");
     els.btnTogglePaper?.classList.remove("active-draw");
@@ -2685,6 +2693,272 @@
     });
   }
 
+  // ==================== 文字积雪动画引擎 ====================
+  const textSnow = {
+    enabled: localStorage.getItem(SNOW_ACC_KEY) !== "false",
+    rafId: null,
+    shelves: [],
+    flakes: [],
+    width: 0,
+    height: 0,
+    lastTs: 0
+  };
+
+  function syncSnowToggleUi() {
+    if (!els.btnSnowToggle) return;
+    els.btnSnowToggle.classList.toggle("active-snow", textSnow.enabled);
+    els.btnSnowToggle.setAttribute("aria-pressed", textSnow.enabled ? "true" : "false");
+    els.btnSnowToggle.title = textSnow.enabled ? "文字积雪：已开启（点击关闭）" : "文字积雪：已关闭（点击开启）";
+  }
+
+  function collectTextSnowShelves() {
+    const stage = els.cardReadStage;
+    const canvas = els.textSnowCanvas;
+    if (!stage || !canvas) return;
+
+    const stageRect = stage.getBoundingClientRect();
+    if (stageRect.width < 40 || stageRect.height < 40) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    textSnow.width = Math.ceil(stage.scrollWidth);
+    textSnow.height = Math.ceil(stage.scrollHeight);
+    canvas.width = Math.floor(textSnow.width * dpr);
+    canvas.height = Math.floor(textSnow.height * dpr);
+    const ctx = canvas.getContext("2d");
+    if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const shelves = [];
+    const seen = [];
+    const addLedge = (left, right, y, isHeading) => {
+      if (right - left < 18 || y < 8 || y > textSnow.height - 6) return;
+      // 合并同一行近似高度
+      const duplicate = seen.some(s => Math.abs(s.y - y) < 4 && Math.abs(s.left - left) < 24);
+      if (duplicate) return;
+      const binSize = 4;
+      const binCount = Math.max(2, Math.ceil((right - left) / binSize));
+      const shelf = {
+        left,
+        right,
+        y,
+        binSize,
+        bins: new Float32Array(binCount),
+        maxH: isHeading ? 8.5 : 5.2,
+        isHeading
+      };
+      shelves.push(shelf);
+      seen.push(shelf);
+    };
+
+    const targets = [];
+    if (els.cardReadTitle) targets.push({ el: els.cardReadTitle, heading: true });
+    if (els.cardReadSummary && !els.cardReadSummary.classList.contains("hidden")) {
+      targets.push({ el: els.cardReadSummary, heading: false });
+    }
+    if (els.cardReadContent) {
+      els.cardReadContent.querySelectorAll("h1, h2, h3, p, li, blockquote, pre").forEach(el => {
+        if (el.closest(".md-html-embed, .katex")) return;
+        const isH = /^H[1-3]$/.test(el.tagName) || el.tagName === "PRE" || el.tagName === "BLOCKQUOTE";
+        targets.push({ el, heading: isH });
+      });
+    }
+
+    for (const item of targets) {
+      if (shelves.length >= 100) break;
+      const el = item.el;
+      if (el.tagName === "PRE" || el.tagName === "BLOCKQUOTE") {
+        const r = el.getBoundingClientRect();
+        if (r.width > 20 && r.height > 10) {
+          addLedge(r.left - stageRect.left + 4, r.right - stageRect.left - 4, r.top - stageRect.top + 1, true);
+        }
+        continue;
+      }
+
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const rects = range.getClientRects();
+      for (const r of rects) {
+        if (shelves.length >= 100) break;
+        if (r.width < 16 || r.height < 6) continue;
+        addLedge(r.left - stageRect.left, r.right - stageRect.left, r.top - stageRect.top + 1, item.heading);
+      }
+    }
+
+    shelves.sort((a, b) => a.y - b.y);
+    textSnow.shelves = shelves;
+  }
+
+  function spawnReadingFlake(viewTop, viewHeight, randomY = false) {
+    const w = Math.max(200, textSnow.width);
+    return {
+      x: Math.random() * w,
+      y: randomY ? (viewTop + Math.random() * viewHeight) : (viewTop - 6 - Math.random() * 28),
+      r: 1.1 + Math.random() * 1.7,
+      vy: 26 + Math.random() * 34,
+      vx: -8 + Math.random() * 16,
+      phase: Math.random() * Math.PI * 2,
+      alpha: 0.55 + Math.random() * 0.4
+    };
+  }
+
+  function stopTextSnow() {
+    if (textSnow.rafId) {
+      cancelAnimationFrame(textSnow.rafId);
+      textSnow.rafId = null;
+    }
+    textSnow.flakes = [];
+    textSnow.shelves = [];
+    if (els.textSnowCanvas) {
+      const ctx = els.textSnowCanvas.getContext("2d");
+      if (ctx) ctx.clearRect(0, 0, els.textSnowCanvas.width, els.textSnowCanvas.height);
+      els.textSnowCanvas.classList.add("hidden");
+    }
+  }
+
+  function startTextSnow() {
+    stopTextSnow();
+    if (!textSnow.enabled || state.isEditingCard || !state.activeCardId) return;
+    if (els.cardModal.classList.contains("hidden")) return;
+
+    const canvas = els.textSnowCanvas;
+    const view = els.cardReadView;
+    if (!canvas || !view) return;
+
+    canvas.classList.remove("hidden");
+    collectTextSnowShelves();
+
+    const viewTop = view.scrollTop;
+    const viewH = Math.max(300, view.clientHeight);
+    textSnow.flakes = Array.from({ length: 54 }, () => spawnReadingFlake(viewTop, viewH, true));
+    textSnow.lastTs = performance.now();
+
+    const step = (ts) => {
+      if (!textSnow.enabled || state.isEditingCard || els.cardModal.classList.contains("hidden")) {
+        stopTextSnow();
+        return;
+      }
+
+      const dt = Math.min(0.05, Math.max(0.008, (ts - textSnow.lastTs) / 1000));
+      textSnow.lastTs = ts;
+
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const curTop = view.scrollTop;
+      const curH = Math.max(300, view.clientHeight);
+      const curBottom = curTop + curH + 16;
+      const isDark = document.documentElement.getAttribute("data-theme") === "dark";
+
+      ctx.clearRect(0, 0, textSnow.width, textSnow.height);
+
+      // 1. 绘制并更新落雪粒子
+      for (let i = 0; i < textSnow.flakes.length; i++) {
+        const f = textSnow.flakes[i];
+        const prevY = f.y;
+        f.y += f.vy * dt;
+        f.x += (f.vx + Math.sin(ts * 0.0014 + f.phase) * 10) * dt;
+
+        if (f.x < 0) f.x = textSnow.width - 2;
+        if (f.x > textSnow.width) f.x = 2;
+
+        // 碰撞检测：落在当前可见文字行上沿并逐渐堆积
+        let landed = false;
+        for (let s = 0; s < textSnow.shelves.length; s++) {
+          const sh = textSnow.shelves[s];
+          if (sh.y < curTop - 20 || sh.y > curBottom) continue;
+          if (f.x < sh.left || f.x > sh.right) continue;
+
+          const binIdx = Math.min(sh.bins.length - 1, Math.max(0, Math.floor((f.x - sh.left) / sh.binSize)));
+          const surfaceY = sh.y - sh.bins[binIdx];
+
+          if (prevY <= surfaceY + 3 && f.y >= surfaceY - 1 && sh.bins[binIdx] < sh.maxH) {
+            // 一定概率穿透，保证下面的行也能慢慢积到雪
+            const stickProb = sh.isHeading ? 0.68 : 0.42;
+            if (Math.random() < stickProb) {
+              const add = 0.85 + Math.random() * 0.65;
+              sh.bins[binIdx] = Math.min(sh.maxH, sh.bins[binIdx] + add);
+              if (binIdx > 0) sh.bins[binIdx - 1] = Math.min(sh.maxH, sh.bins[binIdx - 1] + add * 0.5);
+              if (binIdx < sh.bins.length - 1) sh.bins[binIdx + 1] = Math.min(sh.maxH, sh.bins[binIdx + 1] + add * 0.5);
+              landed = true;
+              break;
+            }
+          }
+        }
+
+        if (landed || f.y > curBottom) {
+          textSnow.flakes[i] = spawnReadingFlake(curTop, curH, false);
+          continue;
+        }
+
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = isDark ? `rgba(235, 246, 255, ${f.alpha})` : `rgba(255, 255, 255, ${f.alpha})`;
+        if (!isDark) {
+          ctx.shadowColor = "rgba(70, 128, 170, 0.45)";
+          ctx.shadowBlur = 2.5;
+        }
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+
+      // 2. 绘制文字上沿逐渐堆积起来的柔和积雪层
+      ctx.fillStyle = isDark ? "rgba(236, 247, 255, 0.88)" : "rgba(255, 255, 255, 0.94)";
+      ctx.strokeStyle = isDark ? "rgba(140, 210, 245, 0.3)" : "rgba(86, 142, 182, 0.42)";
+      ctx.lineWidth = 0.9;
+
+      for (let s = 0; s < textSnow.shelves.length; s++) {
+        const sh = textSnow.shelves[s];
+        if (sh.y < curTop - 24 || sh.y > curBottom + 12) continue;
+
+        let hasSnow = false;
+        for (let b = 0; b < sh.bins.length; b++) {
+          if (sh.bins[b] > 0.25) { hasSnow = true; break; }
+        }
+        if (!hasSnow) continue;
+
+        ctx.beginPath();
+        ctx.moveTo(sh.left, sh.y + 0.5);
+        for (let b = 0; b < sh.bins.length; b++) {
+          const x = sh.left + b * sh.binSize + sh.binSize * 0.5;
+          const y = sh.y - sh.bins[b];
+          if (b === 0) {
+            ctx.lineTo(x, y);
+          } else {
+            const prevX = sh.left + (b - 1) * sh.binSize + sh.binSize * 0.5;
+            const prevY = sh.y - sh.bins[b - 1];
+            ctx.quadraticCurveTo(prevX, prevY, (prevX + x) * 0.5, (prevY + y) * 0.5);
+          }
+        }
+        ctx.lineTo(sh.right, sh.y + 0.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      textSnow.rafId = requestAnimationFrame(step);
+    };
+
+    textSnow.rafId = requestAnimationFrame(step);
+  }
+
+  function initTextSnowToggle() {
+    syncSnowToggleUi();
+    if (!els.btnSnowToggle) return;
+    els.btnSnowToggle.addEventListener("click", () => {
+      textSnow.enabled = !textSnow.enabled;
+      localStorage.setItem(SNOW_ACC_KEY, textSnow.enabled ? "true" : "false");
+      syncSnowToggleUi();
+      if (textSnow.enabled) {
+        if (!els.cardModal.classList.contains("hidden") && !state.isEditingCard) {
+          startTextSnow();
+        }
+        showToast("已开启文字积雪：雪花将逐渐落在字面上");
+      } else {
+        stopTextSnow();
+        showToast("已关闭文字积雪");
+      }
+    });
+  }
+
   // ==================== 阅读纸张质感切换 ====================
   const PAPER_LABEL = {
     clean: "纯净",
@@ -2796,6 +3070,9 @@
           width: Math.round(rect.width),
           height: Math.round(rect.height)
         }));
+        if (textSnow.enabled && !state.isEditingCard && !els.cardModal.classList.contains("hidden")) {
+          collectTextSnowShelves();
+        }
       };
 
       handle.addEventListener("pointerup", finishResize);
@@ -2806,6 +3083,9 @@
           panel.style.width = "";
           panel.style.height = "";
           localStorage.removeItem(MODAL_SIZE_KEY);
+          if (textSnow.enabled && !state.isEditingCard && !els.cardModal.classList.contains("hidden")) {
+            requestAnimationFrame(() => collectTextSnowShelves());
+          }
           showToast("已恢复默认窗口大小");
         });
       }
@@ -3911,6 +4191,7 @@
   // ==================== 启动 ====================
   initTheme();
   initPaperStyle();
+  initTextSnowToggle();
   initSnowCanvas();
   initCardModalResize();
   initCardDrawingEvents();

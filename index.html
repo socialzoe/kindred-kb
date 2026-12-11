@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KINDRED · 银凇密文知识库</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="styles.css?v=20261211-3">
+  <link rel="stylesheet" href="styles.css?v=20261211-4">
 </head>
 <body>
   <!-- 极北风雪微粒层 -->
@@ -280,6 +280,10 @@
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
           </button>
 
+          <button class="icon-btn" id="btn-snow-toggle" title="开启/关闭文字积雪动画" aria-label="开启/关闭文字积雪动画" aria-pressed="false">
+            <span aria-hidden="true">❄</span>
+          </button>
+
           <button class="icon-btn" id="btn-theme" title="切换极夜/雪昼模式" aria-label="切换极夜/雪昼模式">
             <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
             <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
@@ -539,6 +543,7 @@
           <h1 class="card-detail-title" id="card-read-title"></h1>
           <p class="card-detail-summary" id="card-read-summary"></p>
           <div class="markdown-body" id="card-read-content"></div>
+          <canvas class="text-snow-canvas hidden" id="text-snow-canvas" aria-hidden="true"></canvas>
           <svg class="card-draw-layer" id="card-draw-layer" aria-label="手绘标注层"></svg>
         </div>
       </div>
@@ -766,7 +771,7 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-  <script src="data.js?v=20261211-3"></script>
-  <script src="app.js?v=20261211-3"></script>
+  <script src="data.js?v=20261211-4"></script>
+  <script src="app.js?v=20261211-4"></script>
 </body>
 </html>
