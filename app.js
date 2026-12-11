@@ -5,6 +5,7 @@
   const THEME_KEY = "kindred_kb_theme_v2";
   const VIEW_MODE_KEY = "kindred_kb_view_mode_v1";
   const MODAL_SIZE_KEY = "kindred_kb_modal_size_v1";
+  const PAPER_STYLE_KEY = "kindred_kb_paper_v1";
   const GH_CONFIG_KEY = "kindred_kb_gh_config_v1";
   const GH_SHA_KEY = "kindred_kb_gh_sha_v1";
   const IS_LOCAL_HOST =
@@ -1630,6 +1631,8 @@
     cardModalPanel: document.getElementById("card-modal-panel"),
     cardModalModeBadge: document.getElementById("card-modal-mode-badge"),
     cardModalTitle: document.getElementById("card-modal-title"),
+    btnTogglePaper: document.getElementById("btn-toggle-paper"),
+    paperStyleBar: document.getElementById("paper-style-bar"),
     btnToggleCardSearch: document.getElementById("btn-toggle-card-search"),
     btnToggleDraw: document.getElementById("btn-toggle-draw"),
     btnToggleCardEdit: document.getElementById("btn-toggle-card-edit"),
@@ -2146,8 +2149,11 @@
     if (editMode || !card) {
       setDrawMode(false);
       closeCardSearch(false);
+      els.paperStyleBar?.classList.add("hidden");
+      els.btnTogglePaper?.classList.remove("active-draw");
       els.cardReadView.classList.add("hidden");
       els.cardEditForm.classList.remove("hidden");
+      els.btnTogglePaper?.classList.add("hidden");
       els.btnToggleCardSearch.classList.add("hidden");
       els.btnToggleDraw.classList.add("hidden");
       els.btnToggleCardEdit.classList.toggle("hidden", !card);
@@ -2176,6 +2182,7 @@
       setDrawMode(false);
       els.cardEditForm.classList.add("hidden");
       els.cardReadView.classList.remove("hidden");
+      els.btnTogglePaper?.classList.remove("hidden");
       els.btnToggleCardSearch.classList.remove("hidden");
       els.btnToggleDraw.classList.remove("hidden");
       els.btnToggleCardEdit.classList.remove("hidden");
@@ -2231,6 +2238,8 @@
   function closeCardModal() {
     setDrawMode(false);
     closeCardSearch(false);
+    els.paperStyleBar?.classList.add("hidden");
+    els.btnTogglePaper?.classList.remove("active-draw");
     hideAllAnnotationOverlays();
     els.cardModal.classList.add("hidden");
     state.activeCardId = null;
@@ -2674,6 +2683,49 @@
         undoLastDrawing();
       }
     });
+  }
+
+  // ==================== 阅读纸张质感切换 ====================
+  const PAPER_LABEL = {
+    clean: "纯净",
+    ebook: "电子书",
+    grid: "方格练习簿",
+    ruled: "横线手记",
+    sami: "萨米拓片"
+  };
+
+  function applyPaperStyle(paper) {
+    const valid = PAPER_LABEL[paper] ? paper : "clean";
+    if (els.cardReadView) {
+      els.cardReadView.setAttribute("data-paper", valid);
+    }
+    if (els.paperStyleBar) {
+      els.paperStyleBar.querySelectorAll("button[data-paper]").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.paper === valid);
+      });
+    }
+    localStorage.setItem(PAPER_STYLE_KEY, valid);
+  }
+
+  function initPaperStyle() {
+    const saved = localStorage.getItem(PAPER_STYLE_KEY) || "clean";
+    applyPaperStyle(saved);
+    if (els.btnTogglePaper && els.paperStyleBar) {
+      els.btnTogglePaper.addEventListener("click", () => {
+        if (state.isEditingCard || !state.activeCardId) return;
+        const willOpen = els.paperStyleBar.classList.contains("hidden");
+        els.paperStyleBar.classList.toggle("hidden", !willOpen);
+        els.btnTogglePaper.classList.toggle("active-draw", willOpen);
+      });
+
+      els.paperStyleBar.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-paper]");
+        if (!btn) return;
+        const paper = btn.dataset.paper;
+        applyPaperStyle(paper);
+        showToast(`已切换为「${PAPER_LABEL[paper] || "纯净"}」纸张`);
+      });
+    }
   }
 
   // ==================== 密文板弹窗拖动缩放 ====================
@@ -3858,6 +3910,7 @@
 
   // ==================== 启动 ====================
   initTheme();
+  initPaperStyle();
   initSnowCanvas();
   initCardModalResize();
   initCardDrawingEvents();

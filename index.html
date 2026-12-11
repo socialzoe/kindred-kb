@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KINDRED · 银凇密文知识库</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="styles.css?v=20261211-2">
+  <link rel="stylesheet" href="styles.css?v=20261211-3">
 </head>
 <body>
   <!-- 极北风雪微粒层 -->
@@ -461,6 +461,7 @@
           <h2 id="card-modal-title">知识密文</h2>
         </div>
         <div class="modal-header-actions">
+          <button class="btn-ghost" id="btn-toggle-paper" title="切换阅读纸张质感">📜 纸张</button>
           <button class="btn-ghost" id="btn-toggle-card-search" title="在当前密文板内查找关键字 (Ctrl+F)">🔍 查找</button>
           <button class="btn-ghost" id="btn-toggle-draw" title="开启/关闭手绘荧光笔与图形标注">🖍 荧光笔</button>
           <button class="btn-ghost" id="btn-toggle-card-edit">编辑</button>
@@ -474,6 +475,16 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
+      </div>
+
+      <!-- 阅读纸张质感切换条 -->
+      <div class="paper-style-bar hidden" id="paper-style-bar" role="group" aria-label="阅读纸张质感">
+        <span class="paper-bar-label">纸张质感：</span>
+        <button type="button" class="draw-btn active" data-paper="clean">纯净</button>
+        <button type="button" class="draw-btn" data-paper="ebook">📖 电子书</button>
+        <button type="button" class="draw-btn" data-paper="grid">⊞ 方格练习簿</button>
+        <button type="button" class="draw-btn" data-paper="ruled">☰ 横线手记</button>
+        <button type="button" class="draw-btn" data-paper="sami">❄ 萨米拓片</button>
       </div>
 
       <!-- 密文板内关键字查找条 -->
@@ -755,7 +766,7 @@
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-  <script src="data.js?v=20261211-2"></script>
-  <script src="app.js?v=20261211-2"></script>
+  <script src="data.js?v=20261211-3"></script>
+  <script src="app.js?v=20261211-3"></script>
 </body>
 </html>
