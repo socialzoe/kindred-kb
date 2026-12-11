@@ -3403,27 +3403,42 @@ mark.search-hit.active-hit {
   padding-left: 58px;
 }
 
-/* 4. 萨米霜雾拓片（冷调冰雾颗粒 + 极淡科考斜纹与四角刻线） */
+/* 4. 萨米霜雾拓片（深冷极地石板底色，与白雪高对比） */
 #card-read-view[data-paper="sami"] {
-  background-color: #EDF4F8;
+  background-color: #B4C8D6;
   background-image:
-    radial-gradient(ellipse 90% 45% at 50% 0%, rgba(102, 184, 214, 0.14), transparent 70%),
-    repeating-linear-gradient(135deg, rgba(36, 110, 143, 0.025) 0 1px, transparent 1px 16px),
-    radial-gradient(rgba(36, 110, 143, 0.05) 1px, transparent 0);
+    radial-gradient(ellipse 90% 45% at 50% 0%, rgba(28, 76, 108, 0.2), transparent 72%),
+    repeating-linear-gradient(135deg, rgba(16, 46, 68, 0.045) 0 1px, transparent 1px 16px),
+    radial-gradient(rgba(16, 46, 68, 0.065) 1px, transparent 0);
   background-size: 100% 100%, 100% 100%, 14px 14px;
   background-attachment: local;
-  box-shadow: inset 0 0 38px rgba(36, 110, 143, 0.08);
+  box-shadow: inset 0 0 54px rgba(14, 38, 56, 0.22);
+  color: #0E1B26;
+}
+
+#card-read-view[data-paper="sami"] .card-detail-summary,
+#card-read-view[data-paper="sami"] .markdown-body blockquote,
+#card-read-view[data-paper="sami"] .markdown-body pre {
+  background: rgba(14, 38, 56, 0.1);
+  border-color: rgba(14, 38, 56, 0.18);
+}
+
+#card-read-view[data-paper="sami"] .markdown-body code {
+  background: rgba(14, 38, 56, 0.12);
+  border-color: rgba(14, 38, 56, 0.2);
+  color: #0D3D56;
 }
 
 [data-theme="dark"] #card-read-view[data-paper="sami"] {
-  background-color: #131F29;
+  background-color: #0E1822;
   background-image:
     radial-gradient(ellipse 90% 45% at 50% 0%, rgba(94, 234, 212, 0.09), transparent 70%),
     repeating-linear-gradient(135deg, rgba(120, 204, 240, 0.03) 0 1px, transparent 1px 16px),
     radial-gradient(rgba(162, 212, 236, 0.045) 1px, transparent 0);
   background-size: 100% 100%, 100% 100%, 14px 14px;
   background-attachment: local;
-  box-shadow: inset 0 0 42px rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 0 42px rgba(0, 0, 0, 0.45);
+  color: var(--text);
 }
 
 /* ==================== 文字积雪动画层 ==================== */

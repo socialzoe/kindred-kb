@@ -1633,6 +1633,10 @@
     cardModalPanel: document.getElementById("card-modal-panel"),
     cardModalModeBadge: document.getElementById("card-modal-mode-badge"),
     cardModalTitle: document.getElementById("card-modal-title"),
+    btnToggleSnowClear: document.getElementById("btn-toggle-snow-clear"),
+    snowClearBar: document.getElementById("snow-clear-bar"),
+    btnSnowClearHalf: document.getElementById("btn-snow-clear-half"),
+    btnSnowClearAll: document.getElementById("btn-snow-clear-all"),
     btnTogglePaper: document.getElementById("btn-toggle-paper"),
     paperStyleBar: document.getElementById("paper-style-bar"),
     btnToggleCardSearch: document.getElementById("btn-toggle-card-search"),
@@ -2153,10 +2157,13 @@
       setDrawMode(false);
       stopTextSnow();
       closeCardSearch(false);
+      els.snowClearBar?.classList.add("hidden");
+      els.btnToggleSnowClear?.classList.remove("active-draw");
       els.paperStyleBar?.classList.add("hidden");
       els.btnTogglePaper?.classList.remove("active-draw");
       els.cardReadView.classList.add("hidden");
       els.cardEditForm.classList.remove("hidden");
+      els.btnToggleSnowClear?.classList.add("hidden");
       els.btnTogglePaper?.classList.add("hidden");
       els.btnToggleCardSearch.classList.add("hidden");
       els.btnToggleDraw.classList.add("hidden");
@@ -2186,6 +2193,7 @@
       setDrawMode(false);
       els.cardEditForm.classList.add("hidden");
       els.cardReadView.classList.remove("hidden");
+      els.btnToggleSnowClear?.classList.toggle("hidden", !textSnow.enabled);
       els.btnTogglePaper?.classList.remove("hidden");
       els.btnToggleCardSearch.classList.remove("hidden");
       els.btnToggleDraw.classList.remove("hidden");
@@ -2246,6 +2254,8 @@
     setDrawMode(false);
     stopTextSnow();
     closeCardSearch(false);
+    els.snowClearBar?.classList.add("hidden");
+    els.btnToggleSnowClear?.classList.remove("active-draw");
     els.paperStyleBar?.classList.add("hidden");
     els.btnTogglePaper?.classList.remove("active-draw");
     hideAllAnnotationOverlays();
@@ -2693,7 +2703,7 @@
     });
   }
 
-  // ==================== 文字积雪动画引擎 ====================
+  // ==================== 文字积雪动画引擎（贴合字形 · 等速堆积 · 无上限） ====================
   const textSnow = {
     enabled: localStorage.getItem(SNOW_ACC_KEY) !== "false",
     rafId: null,
@@ -2704,11 +2714,68 @@
     lastTs: 0
   };
 
+  const glyphProfileCache = new Map();
+  let glyphScratchCanvas = null;
+  let glyphScratchCtx = null;
+
+  function getGlyphTopProfile(font, ch) {
+    const key = `${font}|${ch}`;
+    if (glyphProfileCache.has(key)) return glyphProfileCache.get(key);
+
+    if (!glyphScratchCanvas) {
+      glyphScratchCanvas = document.createElement("canvas");
+      glyphScratchCanvas.width = 72;
+      glyphScratchCanvas.height = 72;
+      glyphScratchCtx = glyphScratchCanvas.getContext("2d", { willReadFrequently: true });
+    }
+
+    const ctx = glyphScratchCtx;
+    if (!ctx) return null;
+
+    ctx.clearRect(0, 0, 72, 72);
+    ctx.font = font;
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#000000";
+
+    const w = Math.min(66, Math.max(2, Math.ceil(ctx.measureText(ch).width)));
+    const midY = 36;
+    ctx.fillText(ch, 2, midY);
+
+    const imgData = ctx.getImageData(2, 0, w, 72).data;
+    const offsets = new Array(w);
+    let hasInk = false;
+
+    for (let x = 0; x < w; x++) {
+      let topOffset = null;
+      for (let y = 0; y < 72; y++) {
+        const alpha = imgData[(y * w + x) * 4 + 3];
+        if (alpha > 28) {
+          topOffset = y - midY;
+          hasInk = true;
+          break;
+        }
+      }
+      offsets[x] = topOffset;
+    }
+
+    const result = hasInk ? { w, offsets } : null;
+    glyphProfileCache.set(key, result);
+    return result;
+  }
+
   function syncSnowToggleUi() {
-    if (!els.btnSnowToggle) return;
-    els.btnSnowToggle.classList.toggle("active-snow", textSnow.enabled);
-    els.btnSnowToggle.setAttribute("aria-pressed", textSnow.enabled ? "true" : "false");
-    els.btnSnowToggle.title = textSnow.enabled ? "文字积雪：已开启（点击关闭）" : "文字积雪：已关闭（点击开启）";
+    if (els.btnSnowToggle) {
+      els.btnSnowToggle.classList.toggle("active-snow", textSnow.enabled);
+      els.btnSnowToggle.setAttribute("aria-pressed", textSnow.enabled ? "true" : "false");
+      els.btnSnowToggle.title = textSnow.enabled ? "文字积雪：已开启（点击关闭）" : "文字积雪：已关闭（点击开启）";
+    }
+    if (els.btnToggleSnowClear && !state.isEditingCard && !els.cardModal.classList.contains("hidden")) {
+      els.btnToggleSnowClear.classList.toggle("hidden", !textSnow.enabled);
+    }
+    if (!textSnow.enabled) {
+      els.snowClearBar?.classList.add("hidden");
+      els.btnToggleSnowClear?.classList.remove("active-draw");
+    }
   }
 
   function collectTextSnowShelves() {
@@ -2727,76 +2794,181 @@
     const ctx = canvas.getContext("2d");
     if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const shelves = [];
-    const seen = [];
-    const addLedge = (left, right, y, isHeading) => {
-      if (right - left < 18 || y < 8 || y > textSnow.height - 6) return;
-      // 合并同一行近似高度
-      const duplicate = seen.some(s => Math.abs(s.y - y) < 4 && Math.abs(s.left - left) < 24);
-      if (duplicate) return;
-      const binSize = 4;
-      const binCount = Math.max(2, Math.ceil((right - left) / binSize));
-      const shelf = {
-        left,
-        right,
-        y,
-        binSize,
-        bins: new Float32Array(binCount),
-        maxH: isHeading ? 8.5 : 5.2,
-        isHeading
-      };
-      shelves.push(shelf);
-      seen.push(shelf);
-    };
-
     const targets = [];
-    if (els.cardReadTitle) targets.push({ el: els.cardReadTitle, heading: true });
+    if (els.cardReadTitle) targets.push(els.cardReadTitle);
     if (els.cardReadSummary && !els.cardReadSummary.classList.contains("hidden")) {
-      targets.push({ el: els.cardReadSummary, heading: false });
+      targets.push(els.cardReadSummary);
     }
     if (els.cardReadContent) {
       els.cardReadContent.querySelectorAll("h1, h2, h3, p, li, blockquote, pre").forEach(el => {
-        if (el.closest(".md-html-embed, .katex")) return;
-        const isH = /^H[1-3]$/.test(el.tagName) || el.tagName === "PRE" || el.tagName === "BLOCKQUOTE";
-        targets.push({ el, heading: isH });
+        if (!el.closest(".md-html-embed, .katex")) targets.push(el);
       });
     }
 
-    for (const item of targets) {
-      if (shelves.length >= 100) break;
-      const el = item.el;
-      if (el.tagName === "PRE" || el.tagName === "BLOCKQUOTE") {
-        const r = el.getBoundingClientRect();
-        if (r.width > 20 && r.height > 10) {
-          addLedge(r.left - stageRect.left + 4, r.right - stageRect.left - 4, r.top - stageRect.top + 1, true);
-        }
-        continue;
-      }
+    // 收集每个非空白字符的精确轮廓切片，并按视觉行聚合
+    const charSlices = [];
+    const range = document.createRange();
+    let totalChars = 0;
 
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const rects = range.getClientRects();
-      for (const r of rects) {
-        if (shelves.length >= 100) break;
-        if (r.width < 16 || r.height < 6) continue;
-        addLedge(r.left - stageRect.left, r.right - stageRect.left, r.top - stageRect.top + 1, item.heading);
+    for (const el of targets) {
+      if (totalChars >= 3600) break;
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+          if (node.parentElement?.closest(".md-html-embed, .katex")) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+
+      let textNode;
+      while ((textNode = walker.nextNode())) {
+        if (totalChars >= 3600) break;
+        const parentEl = textNode.parentElement || el;
+        const cs = window.getComputedStyle(parentEl);
+        const font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+        const str = textNode.nodeValue;
+
+        for (let i = 0; i < str.length; i++) {
+          if (totalChars >= 3600) break;
+          const ch = str[i];
+          if (/\s/.test(ch)) continue;
+
+          range.setStart(textNode, i);
+          range.setEnd(textNode, i + 1);
+          const rects = range.getClientRects();
+          if (!rects.length) continue;
+          const r = rects[0];
+          if (r.width < 1 || r.height < 4) continue;
+
+          const profile = getGlyphTopProfile(font, ch);
+          if (!profile) continue;
+
+          charSlices.push({
+            left: r.left - stageRect.left,
+            right: r.right - stageRect.left,
+            midY: (r.top + r.height / 2) - stageRect.top,
+            profile
+          });
+          totalChars++;
+        }
       }
     }
 
-    shelves.sort((a, b) => a.y - b.y);
+    if (!charSlices.length) {
+      textSnow.shelves = [];
+      return;
+    }
+
+    // 按视觉行分组（midY 相近的归为同一行）
+    charSlices.sort((a, b) => a.midY - b.midY || a.left - b.left);
+    const lines = [];
+    for (const slice of charSlices) {
+      const lastLine = lines[lines.length - 1];
+      if (lastLine && Math.abs(lastLine.midY - slice.midY) < 6) {
+        lastLine.slices.push(slice);
+        lastLine.minLeft = Math.min(lastLine.minLeft, slice.left);
+        lastLine.maxRight = Math.max(lastLine.maxRight, slice.right);
+      } else {
+        lines.push({
+          midY: slice.midY,
+          minLeft: slice.left,
+          maxRight: slice.right,
+          slices: [slice]
+        });
+      }
+    }
+
+    const binSize = 2;
+    const shelves = lines.map(line => {
+      const left = Math.max(0, Math.floor(line.minLeft));
+      const right = Math.ceil(line.maxRight);
+      const binCount = Math.max(1, Math.ceil((right - left) / binSize));
+      const baseY = new Float32Array(binCount);
+      baseY.fill(NaN);
+
+      for (const s of line.slices) {
+        const bStart = Math.max(0, Math.floor((s.left - left) / binSize));
+        const bEnd = Math.min(binCount - 1, Math.floor((s.right - left) / binSize));
+        const span = Math.max(0.5, s.right - s.left);
+
+        for (let b = bStart; b <= bEnd; b++) {
+          const bx = left + b * binSize + binSize * 0.5;
+          const u = Math.min(1, Math.max(0, (bx - s.left) / span));
+          const col = Math.min(s.profile.w - 1, Math.floor(u * s.profile.w));
+          const offset = s.profile.offsets[col];
+          if (offset !== null) {
+            const y = s.midY + offset;
+            if (Number.isNaN(baseY[b]) || y < baseY[b]) {
+              baseY[b] = y;
+            }
+          }
+        }
+      }
+
+      const inkedBins = [];
+      for (let b = 0; b < binCount; b++) {
+        if (!Number.isNaN(baseY[b])) inkedBins.push(b);
+      }
+
+      return {
+        left,
+        right,
+        midY: line.midY,
+        binSize,
+        baseY,
+        snowH: new Float32Array(binCount),
+        inkedBins
+      };
+    }).filter(sh => sh.inkedBins.length > 0);
+
     textSnow.shelves = shelves;
   }
 
-  function spawnReadingFlake(viewTop, viewHeight, randomY = false) {
-    const w = Math.max(200, textSnow.width);
+  function pickVisibleShelf(curTop, curBottom) {
+    const visible = [];
+    for (let i = 0; i < textSnow.shelves.length; i++) {
+      const sh = textSnow.shelves[i];
+      if (sh.midY >= curTop + 6 && sh.midY <= curBottom - 4) {
+        visible.push(i);
+      }
+    }
+    if (!visible.length) return -1;
+    return visible[Math.floor(Math.random() * visible.length)];
+  }
+
+  function spawnReadingFlake(viewTop, viewHeight, randomProgress = false) {
+    const curBottom = viewTop + viewHeight;
+    const shelfIdx = pickVisibleShelf(viewTop, curBottom);
+
+    if (shelfIdx !== -1) {
+      const sh = textSnow.shelves[shelfIdx];
+      const targetBin = sh.inkedBins[Math.floor(Math.random() * sh.inkedBins.length)];
+      const targetX = sh.left + targetBin * sh.binSize + sh.binSize * 0.5;
+      const targetY = sh.baseY[targetBin];
+      const dropDist = 42 + Math.random() * 96;
+      const startY = targetY - dropDist;
+      const y = randomProgress ? (startY + Math.random() * dropDist * 0.9) : startY;
+      return {
+        x: targetX,
+        y,
+        targetShelfIdx: shelfIdx,
+        targetBin,
+        r: 1.0 + Math.random() * 1.4,
+        vy: 34 + Math.random() * 28,
+        phase: Math.random() * Math.PI * 2,
+        alpha: 0.65 + Math.random() * 0.32
+      };
+    }
+
     return {
-      x: Math.random() * w,
-      y: randomY ? (viewTop + Math.random() * viewHeight) : (viewTop - 6 - Math.random() * 28),
-      r: 1.1 + Math.random() * 1.7,
-      vy: 26 + Math.random() * 34,
-      vx: -8 + Math.random() * 16,
+      x: Math.random() * Math.max(200, textSnow.width),
+      y: viewTop - 8,
+      targetShelfIdx: -1,
+      targetBin: -1,
+      r: 1.0 + Math.random() * 1.4,
+      vy: 34 + Math.random() * 28,
       phase: Math.random() * Math.PI * 2,
-      alpha: 0.55 + Math.random() * 0.4
+      alpha: 0.55 + Math.random() * 0.35
     };
   }
 
@@ -2814,6 +2986,22 @@
     }
   }
 
+  function meltHalfTextSnow() {
+    textSnow.shelves.forEach(sh => {
+      for (let b = 0; b < sh.snowH.length; b++) {
+        sh.snowH[b] *= 0.5;
+      }
+    });
+    showToast("已清理一半文字积雪");
+  }
+
+  function clearAllTextSnow() {
+    textSnow.shelves.forEach(sh => {
+      sh.snowH.fill(0);
+    });
+    showToast("已全部清理文字积雪");
+  }
+
   function startTextSnow() {
     stopTextSnow();
     if (!textSnow.enabled || state.isEditingCard || !state.activeCardId) return;
@@ -2828,7 +3016,7 @@
 
     const viewTop = view.scrollTop;
     const viewH = Math.max(300, view.clientHeight);
-    textSnow.flakes = Array.from({ length: 54 }, () => spawnReadingFlake(viewTop, viewH, true));
+    textSnow.flakes = Array.from({ length: 76 }, () => spawnReadingFlake(viewTop, viewH, true));
     textSnow.lastTs = performance.now();
 
     const step = (ts) => {
@@ -2845,93 +3033,79 @@
 
       const curTop = view.scrollTop;
       const curH = Math.max(300, view.clientHeight);
-      const curBottom = curTop + curH + 16;
+      const curBottom = curTop + curH + 12;
       const isDark = document.documentElement.getAttribute("data-theme") === "dark";
 
       ctx.clearRect(0, 0, textSnow.width, textSnow.height);
 
-      // 1. 绘制并更新落雪粒子
+      // 1. 落雪粒子：等概率分配到当前可见的每一行文字上，保证每行堆积速度一致
       for (let i = 0; i < textSnow.flakes.length; i++) {
         const f = textSnow.flakes[i];
-        const prevY = f.y;
         f.y += f.vy * dt;
-        f.x += (f.vx + Math.sin(ts * 0.0014 + f.phase) * 10) * dt;
+        const drawX = f.x + Math.sin(ts * 0.002 + f.phase) * 2.2;
 
-        if (f.x < 0) f.x = textSnow.width - 2;
-        if (f.x > textSnow.width) f.x = 2;
-
-        // 碰撞检测：落在当前可见文字行上沿并逐渐堆积
-        let landed = false;
-        for (let s = 0; s < textSnow.shelves.length; s++) {
-          const sh = textSnow.shelves[s];
-          if (sh.y < curTop - 20 || sh.y > curBottom) continue;
-          if (f.x < sh.left || f.x > sh.right) continue;
-
-          const binIdx = Math.min(sh.bins.length - 1, Math.max(0, Math.floor((f.x - sh.left) / sh.binSize)));
-          const surfaceY = sh.y - sh.bins[binIdx];
-
-          if (prevY <= surfaceY + 3 && f.y >= surfaceY - 1 && sh.bins[binIdx] < sh.maxH) {
-            // 一定概率穿透，保证下面的行也能慢慢积到雪
-            const stickProb = sh.isHeading ? 0.68 : 0.42;
-            if (Math.random() < stickProb) {
-              const add = 0.85 + Math.random() * 0.65;
-              sh.bins[binIdx] = Math.min(sh.maxH, sh.bins[binIdx] + add);
-              if (binIdx > 0) sh.bins[binIdx - 1] = Math.min(sh.maxH, sh.bins[binIdx - 1] + add * 0.5);
-              if (binIdx < sh.bins.length - 1) sh.bins[binIdx + 1] = Math.min(sh.maxH, sh.bins[binIdx + 1] + add * 0.5);
-              landed = true;
-              break;
-            }
+        if (f.targetShelfIdx >= 0 && f.targetShelfIdx < textSnow.shelves.length) {
+          const sh = textSnow.shelves[f.targetShelfIdx];
+          const b = f.targetBin;
+          const surfaceY = sh.baseY[b] - sh.snowH[b];
+          if (f.y >= surfaceY) {
+            const add = 1.15 + Math.random() * 0.65;
+            sh.snowH[b] += add;
+            if (b > 0 && !Number.isNaN(sh.baseY[b - 1])) sh.snowH[b - 1] += add * 0.55;
+            if (b < sh.snowH.length - 1 && !Number.isNaN(sh.baseY[b + 1])) sh.snowH[b + 1] += add * 0.55;
+            textSnow.flakes[i] = spawnReadingFlake(curTop, curH, false);
+            continue;
           }
-        }
-
-        if (landed || f.y > curBottom) {
+        } else if (f.y > curBottom) {
           textSnow.flakes[i] = spawnReadingFlake(curTop, curH, false);
           continue;
         }
 
         ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = isDark ? `rgba(235, 246, 255, ${f.alpha})` : `rgba(255, 255, 255, ${f.alpha})`;
-        if (!isDark) {
-          ctx.shadowColor = "rgba(70, 128, 170, 0.45)";
-          ctx.shadowBlur = 2.5;
-        }
+        ctx.arc(drawX, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 255, 255, ${f.alpha})`;
         ctx.fill();
-        ctx.shadowBlur = 0;
       }
 
-      // 2. 绘制文字上沿逐渐堆积起来的柔和积雪层
-      ctx.fillStyle = isDark ? "rgba(236, 247, 255, 0.88)" : "rgba(255, 255, 255, 0.94)";
-      ctx.strokeStyle = isDark ? "rgba(140, 210, 245, 0.3)" : "rgba(86, 142, 182, 0.42)";
-      ctx.lineWidth = 0.9;
+      // 2. 绘制贴合字形的纯白积雪（无描边，无高度上限）
+      ctx.fillStyle = isDark ? "rgba(240, 248, 255, 0.92)" : "rgba(255, 255, 255, 0.95)";
 
       for (let s = 0; s < textSnow.shelves.length; s++) {
         const sh = textSnow.shelves[s];
-        if (sh.y < curTop - 24 || sh.y > curBottom + 12) continue;
+        if (sh.midY < curTop - 40 || sh.midY > curBottom + 30) continue;
 
-        let hasSnow = false;
-        for (let b = 0; b < sh.bins.length; b++) {
-          if (sh.bins[b] > 0.25) { hasSnow = true; break; }
-        }
-        if (!hasSnow) continue;
-
-        ctx.beginPath();
-        ctx.moveTo(sh.left, sh.y + 0.5);
-        for (let b = 0; b < sh.bins.length; b++) {
-          const x = sh.left + b * sh.binSize + sh.binSize * 0.5;
-          const y = sh.y - sh.bins[b];
-          if (b === 0) {
-            ctx.lineTo(x, y);
-          } else {
-            const prevX = sh.left + (b - 1) * sh.binSize + sh.binSize * 0.5;
-            const prevY = sh.y - sh.bins[b - 1];
-            ctx.quadraticCurveTo(prevX, prevY, (prevX + x) * 0.5, (prevY + y) * 0.5);
+        const len = sh.snowH.length;
+        let b = 0;
+        while (b < len) {
+          if (Number.isNaN(sh.baseY[b]) || sh.snowH[b] <= 0.15) {
+            b++;
+            continue;
           }
+          const runStart = b;
+          while (b < len && !Number.isNaN(sh.baseY[b]) && sh.snowH[b] > 0.15) {
+            b++;
+          }
+          const runEnd = b - 1;
+
+          ctx.beginPath();
+          // 上轮廓：贴合每个字符顶部 + 积雪厚度
+          const x0 = sh.left + runStart * sh.binSize;
+          ctx.moveTo(x0, sh.baseY[runStart] + 0.8);
+          for (let k = runStart; k <= runEnd; k++) {
+            const x = sh.left + k * sh.binSize + sh.binSize * 0.5;
+            const y = sh.baseY[k] - sh.snowH[k];
+            ctx.lineTo(x, y);
+          }
+          const xLast = sh.left + (runEnd + 1) * sh.binSize;
+          ctx.lineTo(xLast, sh.baseY[runEnd] + 0.8);
+          // 下轮廓：严格贴合字形顶部轮廓返回，不覆盖字心
+          for (let k = runEnd; k >= runStart; k--) {
+            const x = sh.left + k * sh.binSize + sh.binSize * 0.5;
+            ctx.lineTo(x, sh.baseY[k] + 0.8);
+          }
+          ctx.closePath();
+          ctx.fill();
         }
-        ctx.lineTo(sh.right, sh.y + 0.5);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
       }
 
       textSnow.rafId = requestAnimationFrame(step);
@@ -2942,21 +3116,33 @@
 
   function initTextSnowToggle() {
     syncSnowToggleUi();
-    if (!els.btnSnowToggle) return;
-    els.btnSnowToggle.addEventListener("click", () => {
-      textSnow.enabled = !textSnow.enabled;
-      localStorage.setItem(SNOW_ACC_KEY, textSnow.enabled ? "true" : "false");
-      syncSnowToggleUi();
-      if (textSnow.enabled) {
-        if (!els.cardModal.classList.contains("hidden") && !state.isEditingCard) {
-          startTextSnow();
+    if (els.btnSnowToggle) {
+      els.btnSnowToggle.addEventListener("click", () => {
+        textSnow.enabled = !textSnow.enabled;
+        localStorage.setItem(SNOW_ACC_KEY, textSnow.enabled ? "true" : "false");
+        syncSnowToggleUi();
+        if (textSnow.enabled) {
+          if (!els.cardModal.classList.contains("hidden") && !state.isEditingCard) {
+            startTextSnow();
+          }
+          showToast("已开启文字积雪：雪花将贴合字形逐渐堆积");
+        } else {
+          stopTextSnow();
+          showToast("已关闭文字积雪");
         }
-        showToast("已开启文字积雪：雪花将逐渐落在字面上");
-      } else {
-        stopTextSnow();
-        showToast("已关闭文字积雪");
-      }
-    });
+      });
+    }
+
+    if (els.btnToggleSnowClear && els.snowClearBar) {
+      els.btnToggleSnowClear.addEventListener("click", () => {
+        if (!textSnow.enabled || state.isEditingCard || !state.activeCardId) return;
+        const willOpen = els.snowClearBar.classList.contains("hidden");
+        els.snowClearBar.classList.toggle("hidden", !willOpen);
+        els.btnToggleSnowClear.classList.toggle("active-draw", willOpen);
+      });
+      els.btnSnowClearHalf?.addEventListener("click", meltHalfTextSnow);
+      els.btnSnowClearAll?.addEventListener("click", clearAllTextSnow);
+    }
   }
 
   // ==================== 阅读纸张质感切换 ====================
