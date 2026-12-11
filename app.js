@@ -4520,6 +4520,7 @@
     const target = petState.availableAnims.has(name) ? name : (petState.availableAnims.has("Relax") ? "Relax" : Array.from(petState.availableAnims)[0]);
     if (!target) return;
     if (!force && petState.currentAnim === target) return;
+    if (petState.skeleton) petState.skeleton.setSlotsToSetupPose();
     petState.currentAnim = target;
     petState.animState.setAnimation(0, target, loop);
   }
@@ -4530,11 +4531,13 @@
     petState.vx = 0;
     petState.aiPhase = "interact";
     petState.aiTimer = 2.6;
+    if (petState.skeleton) petState.skeleton.setSlotsToSetupPose();
     petState.currentAnim = name;
     petState.animState.setAnimation(0, name, false);
     petState.animState.addAnimation(0, petState.availableAnims.has(fallback) ? fallback : "Relax", true, 0);
     setTimeout(() => {
       if (petState.currentAnim === name) {
+        if (petState.skeleton) petState.skeleton.setSlotsToSetupPose();
         petState.currentAnim = fallback;
         if (petState.aiPhase === "interact") {
           petState.aiPhase = fallback === "Sit" ? "sit" : "relax";
@@ -4677,48 +4680,24 @@
       petState.loadedSkin = skinKey;
       petState.currentAnim = "";
 
-      // 采样常态核心动作（Relax / Move / Sit / Sleep）的并集包围盒，避免 Special 特效骨骼拉大视野导致小人过小
+      // 以标准待机动作 (Relax) 为统一基准比例，保证三套皮肤视觉大小完全一致且饱满，同时预留转身/尾巴/坐姿余量
       const offset = new spine.Vector2();
       const size = new spine.Vector2();
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minY = Infinity;
-      let maxY = -Infinity;
-
-      const fitNames = new Set(["Relax", "Move", "Sit", "Sleep"]);
-      const fitAnims = skelData.animations.filter(a => fitNames.has(a.name));
-      const targetAnims = fitAnims.length ? fitAnims : skelData.animations;
-
       skeleton.scaleX = 1;
-      for (const anim of targetAnims) {
-        const dur = anim.duration || 0;
-        const samples = dur > 0 ? [0, dur * 0.35, dur * 0.7] : [0];
-        for (const t of samples) {
-          skeleton.setToSetupPose();
-          animState.setAnimation(0, anim.name, false);
-          animState.update(t);
-          animState.apply(skeleton);
-          skeleton.updateWorldTransform();
-          skeleton.getBounds(offset, size, []);
-          if (size.x > 0 && size.y > 0) {
-            minX = Math.min(minX, offset.x);
-            maxX = Math.max(maxX, offset.x + size.x);
-            minY = Math.min(minY, offset.y);
-            maxY = Math.max(maxY, offset.y + size.y);
-          }
-        }
-      }
+      skeleton.setToSetupPose();
+      const refAnim = anims.has("Relax") ? "Relax" : (skelData.animations[0]?.name || "Default");
+      animState.setAnimation(0, refAnim, false);
+      animState.update(0.1);
+      animState.apply(skeleton);
+      skeleton.updateWorldTransform();
+      skeleton.getBounds(offset, size, []);
 
-      if (!Number.isFinite(minX)) {
-        minX = -160; maxX = 160; minY = -10; maxY = 320;
-      }
-
-      // 以骨骼原点 x=0 为中心紧凑对称取景，保证全身完整且小人饱满清晰
-      const halfW = Math.max(Math.abs(minX), Math.abs(maxX), 110) * 1.04;
-      const totalH = (maxY - minY) * 1.06;
-      const span = Math.max(halfW * 2, totalH);
-      const padBottom = Math.max(12, span * 0.03);
-      petState.mvp.ortho2d(-span / 2, minY - padBottom, span, span);
+      const refW = size.x > 40 && size.x < 600 ? size.x : 240;
+      const refH = size.y > 40 && size.y < 600 ? size.y : 280;
+      const halfExtentX = Math.max(Math.abs(offset.x), Math.abs(offset.x + refW), refW * 0.55);
+      const span = Math.max(refH * 1.32, halfExtentX * 2.12);
+      const bottomY = offset.y - span * 0.09;
+      petState.mvp.ortho2d(-span / 2, bottomY, span, span);
 
       skeleton.setToSetupPose();
       const initAnim = petState.cfg.mode === "quiet" && anims.has("Sit") ? "Sit" : (anims.has("Relax") ? "Relax" : "Default");
