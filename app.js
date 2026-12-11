@@ -4686,18 +4686,51 @@
       petState.loadedSkin = skinKey;
       petState.currentAnim = "";
 
+      // 采样全部动作（Relax / Move / Sit / Sleep / Interact / Special）的并集包围盒，防止尾巴、箭矢或坐下时脚部被裁剪
+      const offset = new spine.Vector2();
+      const size = new spine.Vector2();
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+
+      skeleton.scaleX = 1;
+      for (const anim of skelData.animations) {
+        const dur = anim.duration || 0;
+        const samples = dur > 0 ? [0, dur * 0.25, dur * 0.5, dur * 0.75] : [0];
+        for (const t of samples) {
+          skeleton.setToSetupPose();
+          animState.setAnimation(0, anim.name, false);
+          animState.update(t);
+          animState.apply(skeleton);
+          skeleton.updateWorldTransform();
+          skeleton.getBounds(offset, size, []);
+          if (size.x > 0 && size.y > 0) {
+            minX = Math.min(minX, offset.x);
+            maxX = Math.max(maxX, offset.x + size.x);
+            minY = Math.min(minY, offset.y);
+            maxY = Math.max(maxY, offset.y + size.y);
+          }
+        }
+      }
+
+      if (!Number.isFinite(minX)) {
+        minX = -220; maxX = 220; minY = -20; maxY = 420;
+      }
+
+      // 以骨骼原点 x=0 为中心对称取景，保证转身 (scaleX = ±1) 时尾巴与箭羽也绝不越界
+      const halfW = Math.max(Math.abs(minX), Math.abs(maxX), 180) * 1.12;
+      const totalH = (maxY - minY) * 1.14;
+      const span = Math.max(halfW * 2, totalH);
+      const padBottom = Math.max(24, span * 0.06);
+      petState.mvp.ortho2d(-span / 2, minY - padBottom, span, span);
+
+      skeleton.setToSetupPose();
       const initAnim = petState.cfg.mode === "quiet" && anims.has("Sit") ? "Sit" : (anims.has("Relax") ? "Relax" : "Default");
       setPetAnim(initAnim, true, true);
       animState.update(0.05);
       animState.apply(skeleton);
       skeleton.updateWorldTransform();
-
-      const offset = new spine.Vector2();
-      const size = new spine.Vector2();
-      skeleton.getBounds(offset, size, []);
-      const maxSpan = Math.max(size.x, size.y, 260) * 1.18;
-      const cx = offset.x + size.x / 2;
-      petState.mvp.ortho2d(cx - maxSpan / 2, offset.y - 16, maxSpan, maxSpan);
 
       startPetLoop();
     };
