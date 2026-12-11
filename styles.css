@@ -3570,6 +3570,29 @@ mark.search-hit.active-hit {
   margin-bottom: 5px;
 }
 
+.pet-pop-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+
+.pet-pop-label-row .pet-pop-label {
+  margin-bottom: 0;
+}
+
+.pet-size-val {
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+  color: var(--accent-text);
+}
+
+.pet-size-range {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
 .pet-pop-options {
   display: flex;
   flex-wrap: wrap;

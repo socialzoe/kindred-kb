@@ -1729,6 +1729,8 @@
     petModeOptions: document.getElementById("pet-mode-options"),
     petPosOptions: document.getElementById("pet-pos-options"),
     petSkinOptions: document.getElementById("pet-skin-options"),
+    petSizeRange: document.getElementById("pet-size-range"),
+    petSizeVal: document.getElementById("pet-size-val"),
 
     // 划词批注
     selectionAnnotBtn: document.getElementById("selection-annot-btn"),
@@ -4482,14 +4484,17 @@
   function loadPetCfg() {
     try {
       const saved = JSON.parse(localStorage.getItem(PET_CFG_KEY) || "null");
+      const rawSize = Number(saved?.size);
+      const size = Number.isFinite(rawSize) ? Math.min(260, Math.max(90, rawSize)) : 150;
       return {
         enabled: saved?.enabled !== false,
         mode: saved?.mode === "quiet" ? "quiet" : "patrol",
         position: saved?.position === "modal" ? "modal" : "corner",
-        skin: PET_SKINS[saved?.skin] ? saved.skin : "default"
+        skin: PET_SKINS[saved?.skin] ? saved.skin : "default",
+        size
       };
     } catch {
-      return { enabled: true, mode: "patrol", position: "corner", skin: "default" };
+      return { enabled: true, mode: "patrol", position: "corner", skin: "default", size: 150 };
     }
   }
 
@@ -4568,32 +4573,45 @@
   }
 
   function getPetBoundsRange() {
-    const w = 150;
-    const h = 150;
+    const size = petState.cfg.size || 150;
     const modalOpen = els.cardModal && !els.cardModal.classList.contains("hidden") && els.cardModalPanel;
     if (petState.cfg.position === "modal" && modalOpen) {
       const r = els.cardModalPanel.getBoundingClientRect();
       return {
         minX: Math.max(8, r.left + 8),
-        maxX: Math.min(window.innerWidth - w - 8, r.right - w - 8),
-        anchorY: Math.max(4, r.top - h + 22),
+        maxX: Math.min(window.innerWidth - size - 8, r.right - size - 8),
+        anchorY: Math.max(4, r.top - size + Math.round(size * 0.14)),
         onModal: true
       };
     }
     return {
       minX: 14,
-      maxX: Math.max(14, window.innerWidth - w - 16),
-      anchorY: window.innerHeight - h - 10,
+      maxX: Math.max(14, window.innerWidth - size - 16),
+      anchorY: window.innerHeight - size - 10,
       onModal: false
     };
   }
 
+  function applyPetSize() {
+    const size = petState.cfg.size || 150;
+    if (els.petContainer) {
+      els.petContainer.style.width = `${size}px`;
+      els.petContainer.style.height = `${size}px`;
+    }
+    if (els.petCanvas) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      els.petCanvas.width = Math.round(size * dpr);
+      els.petCanvas.height = Math.round(size * dpr);
+    }
+  }
+
   function snapPetToAnchor() {
     if (!els.petContainer) return;
+    const size = petState.cfg.size || 150;
     const b = getPetBoundsRange();
     if (petState.cfg.position === "corner" && petState.customCornerPos && !b.onModal) {
       petState.x = Math.min(b.maxX, Math.max(b.minX, petState.customCornerPos.x));
-      petState.y = Math.min(window.innerHeight - 150, Math.max(48, petState.customCornerPos.y));
+      petState.y = Math.min(window.innerHeight - size, Math.max(48, petState.customCornerPos.y));
     } else if (b.onModal) {
       petState.x = Math.min(b.maxX, Math.max(b.minX, b.maxX - 18));
       petState.y = b.anchorY;
@@ -4817,6 +4835,13 @@
     els.petSkinOptions?.querySelectorAll("button[data-pet-skin]").forEach(btn => {
       btn.classList.toggle("active", btn.dataset.petSkin === petState.cfg.skin);
     });
+    if (els.petSizeRange) {
+      els.petSizeRange.value = String(petState.cfg.size || 150);
+    }
+    if (els.petSizeVal) {
+      els.petSizeVal.textContent = `${petState.cfg.size || 150}px`;
+    }
+    applyPetSize();
   }
 
   function initTyphonPet() {
@@ -4913,6 +4938,13 @@
       showToast(`已换装：${PET_SKINS[skin]?.label || skin}`);
     });
 
+    els.petSizeRange?.addEventListener("input", (e) => {
+      petState.cfg.size = Number(e.target.value) || 150;
+      savePetCfg();
+      syncPetUi();
+      snapPetToAnchor();
+    });
+
     // 提丰鼠标点击摸头 & 拖拽交互
     if (els.petCanvas) {
       els.petCanvas.addEventListener("contextmenu", (e) => {
@@ -4939,8 +4971,9 @@
         const dy = e.clientY - petState.dragging.startY;
         if (Math.hypot(dx, dy) > 5) petState.dragging.moved = true;
         if (petState.dragging.moved) {
-          petState.x = Math.min(window.innerWidth - 150, Math.max(0, petState.dragging.origX + dx));
-          petState.y = Math.min(window.innerHeight - 140, Math.max(40, petState.dragging.origY + dy));
+          const size = petState.cfg.size || 150;
+          petState.x = Math.min(window.innerWidth - size, Math.max(0, petState.dragging.origX + dx));
+          petState.y = Math.min(window.innerHeight - size + 10, Math.max(40, petState.dragging.origY + dy));
           if (Math.abs(dx) > 2) petState.facing = dx > 0 ? 1 : -1;
           applyPetDomPos();
         }
