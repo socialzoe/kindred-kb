@@ -2537,6 +2537,39 @@
     return el;
   }
 
+  function collectStageTextIndex() {
+    const stage = els.cardReadStage;
+    if (!stage) return { entries: [], stageRect: null };
+    const stageRect = stage.getBoundingClientRect();
+    if (stageRect.width < 20) return { entries: [], stageRect: null };
+
+    const roots = [];
+    if (els.cardReadTitle) roots.push(els.cardReadTitle);
+    if (els.cardReadSummary && !els.cardReadSummary.classList.contains("hidden")) {
+      roots.push(els.cardReadSummary);
+    }
+    if (els.cardReadContent) roots.push(els.cardReadContent);
+
+    const entries = [];
+    let totalOffset = 0;
+    for (const root of roots) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+        acceptNode(node) {
+          if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+          if (node.parentElement?.closest(".md-html-embed, .katex")) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      let n;
+      while ((n = walker.nextNode())) {
+        const len = n.nodeValue.length;
+        entries.push({ node: n, start: totalOffset, end: totalOffset + len });
+        totalOffset += len;
+      }
+    }
+    return { entries, stageRect };
+  }
+
   function getDrawAnchorBlocks() {
     const stage = els.cardReadStage;
     if (!stage) return [];
@@ -2568,9 +2601,6 @@
   }
 
   function attachDrawingAnchor(item) {
-    const blocks = getDrawAnchorBlocks();
-    if (!blocks.length) return;
-
     let refX = 0;
     let refY = 0;
     if (Array.isArray(item.points) && item.points.length) {
@@ -2581,16 +2611,76 @@
       refY = (item.y1 + item.y2) / 2;
     }
 
+    // 优先绑定到落笔点正下方最近的精确文字字符（支持同段落内折行、嵌套列表等）
+    const { entries, stageRect } = collectStageTextIndex();
+    if (entries.length && stageRect) {
+      const range = document.createRange();
+      let bestEntry = null;
+      let bestNodeDist = Infinity;
+
+      for (const entry of entries) {
+        range.selectNodeContents(entry.node);
+        const rects = range.getClientRects();
+        for (const r of rects) {
+          const left = r.left - stageRect.left;
+          const top = r.top - stageRect.top;
+          const dy = refY < top ? (top - refY) : (refY > top + r.height ? refY - (top + r.height) : 0);
+          const dx = refX < left ? (left - refX) : (refX > left + r.width ? refX - (left + r.width) : 0);
+          const dist = dy * 3 + dx;
+          if (dist < bestNodeDist) {
+            bestNodeDist = dist;
+            bestEntry = entry;
+          }
+        }
+      }
+
+      if (bestEntry && bestNodeDist < 48) {
+        const str = bestEntry.node.nodeValue;
+        let bestCharIdx = 0;
+        let bestCharRect = null;
+        let bestCharDist = Infinity;
+
+        for (let i = 0; i < str.length; i++) {
+          if (/\s/.test(str[i]) && i < str.length - 1) continue;
+          range.setStart(bestEntry.node, i);
+          range.setEnd(bestEntry.node, i + 1);
+          const r = range.getBoundingClientRect();
+          if (r.width === 0 && r.height === 0) continue;
+          const cx = (r.left + r.width / 2) - stageRect.left;
+          const cy = (r.top + r.height / 2) - stageRect.top;
+          const dist = Math.abs(cy - refY) * 2.5 + Math.abs(cx - refX);
+          if (dist < bestCharDist) {
+            bestCharDist = dist;
+            bestCharIdx = i;
+            bestCharRect = r;
+          }
+        }
+
+        if (bestCharRect) {
+          item.anchor = {
+            charOffset: bestEntry.start + bestCharIdx,
+            originX: Math.round((bestCharRect.left - stageRect.left) * 10) / 10,
+            originY: Math.round((bestCharRect.top - stageRect.top) * 10) / 10
+          };
+          return;
+        }
+      }
+    }
+
+    // 兜底：若画在空白处或图片上，锚定到面积最小（最内层）的块级元素
+    const blocks = getDrawAnchorBlocks();
+    if (!blocks.length) return;
+
     let bestBlock = blocks[0];
-    let bestDist = Infinity;
+    let bestScore = Infinity;
     for (const b of blocks) {
       const dy = refY < b.top ? (b.top - refY) : (refY > b.top + b.height ? refY - (b.top + b.height) : 0);
       const dx = refX < b.left ? (b.left - refX) : (refX > b.left + b.width ? refX - (b.left + b.width) : 0);
-      const dist = dy * 2 + dx * 0.25;
-      if (dist < bestDist) {
-        bestDist = dist;
+      const areaPenalty = (b.width * b.height) * 0.00001;
+      const score = dy * 2 + dx * 0.25 + areaPenalty;
+      if (score < bestScore) {
+        bestScore = score;
         bestBlock = b;
-        if (dist === 0) break;
       }
     }
 
@@ -2601,14 +2691,42 @@
     };
   }
 
-  function resolveDrawingCoords(item, blocks) {
-    if (!item?.anchor || !blocks.length) return item;
-    const cur = blocks[item.anchor.blockIdx];
-    if (!cur) return item;
+  function resolveDrawingCoords(item, blocks, textCtx) {
+    const anchor = item?.anchor;
+    if (!anchor) return item;
 
-    const dx = cur.left - item.anchor.originX;
-    const dy = cur.top - item.anchor.originY;
-    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return item;
+    let dx = 0;
+    let dy = 0;
+    let resolved = false;
+
+    if (typeof anchor.charOffset === "number" && textCtx.entries.length && textCtx.stageRect) {
+      const entry = textCtx.entries.find(e => anchor.charOffset >= e.start && anchor.charOffset < e.end);
+      if (entry) {
+        const localIdx = anchor.charOffset - entry.start;
+        const range = document.createRange();
+        range.setStart(entry.node, localIdx);
+        range.setEnd(entry.node, localIdx + 1);
+        const r = range.getBoundingClientRect();
+        if (r.width > 0 || r.height > 0) {
+          const curX = r.left - textCtx.stageRect.left;
+          const curY = r.top - textCtx.stageRect.top;
+          dx = curX - anchor.originX;
+          dy = curY - anchor.originY;
+          resolved = true;
+        }
+      }
+    }
+
+    if (!resolved && typeof anchor.blockIdx === "number" && blocks.length) {
+      const cur = blocks[anchor.blockIdx];
+      if (cur) {
+        dx = cur.left - anchor.originX;
+        dy = cur.top - anchor.originY;
+        resolved = true;
+      }
+    }
+
+    if (!resolved || (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5)) return item;
 
     if (Array.isArray(item.points)) {
       return {
@@ -2632,8 +2750,9 @@
     const list = Array.isArray(card?.drawings) ? card.drawings : [];
     if (!list.length) return;
     const blocks = getDrawAnchorBlocks();
+    const textCtx = collectStageTextIndex();
     list.forEach(item => {
-      const resolved = resolveDrawingCoords(item, blocks);
+      const resolved = resolveDrawingCoords(item, blocks, textCtx);
       const el = createSvgDrawingElement(resolved);
       if (el) svg.appendChild(el);
     });
