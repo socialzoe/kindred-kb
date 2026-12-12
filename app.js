@@ -2537,13 +2537,104 @@
     return el;
   }
 
+  function getDrawAnchorBlocks() {
+    const stage = els.cardReadStage;
+    if (!stage) return [];
+    const stageRect = stage.getBoundingClientRect();
+    if (stageRect.width < 20) return [];
+
+    const elements = [];
+    if (els.cardReadTitle) elements.push(els.cardReadTitle);
+    if (els.cardReadSummary && !els.cardReadSummary.classList.contains("hidden")) {
+      elements.push(els.cardReadSummary);
+    }
+    if (els.cardReadContent) {
+      els.cardReadContent.querySelectorAll("h1, h2, h3, p, li, blockquote, pre, .md-table-wrap, .md-math-block, .md-html-embed, img.md-image").forEach(el => {
+        if (el.tagName === "P" && el.closest("li, blockquote")) return;
+        elements.push(el);
+      });
+    }
+
+    return elements.map((el, idx) => {
+      const r = el.getBoundingClientRect();
+      return {
+        idx,
+        left: Math.round((r.left - stageRect.left) * 10) / 10,
+        top: Math.round((r.top - stageRect.top) * 10) / 10,
+        width: Math.max(1, Math.round(r.width * 10) / 10),
+        height: Math.max(1, Math.round(r.height * 10) / 10)
+      };
+    });
+  }
+
+  function attachDrawingAnchor(item) {
+    const blocks = getDrawAnchorBlocks();
+    if (!blocks.length) return;
+
+    let refX = 0;
+    let refY = 0;
+    if (Array.isArray(item.points) && item.points.length) {
+      refX = item.points[0][0];
+      refY = item.points[0][1];
+    } else {
+      refX = (item.x1 + item.x2) / 2;
+      refY = (item.y1 + item.y2) / 2;
+    }
+
+    let bestBlock = blocks[0];
+    let bestDist = Infinity;
+    for (const b of blocks) {
+      const dy = refY < b.top ? (b.top - refY) : (refY > b.top + b.height ? refY - (b.top + b.height) : 0);
+      const dx = refX < b.left ? (b.left - refX) : (refX > b.left + b.width ? refX - (b.left + b.width) : 0);
+      const dist = dy * 2 + dx * 0.25;
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestBlock = b;
+        if (dist === 0) break;
+      }
+    }
+
+    item.anchor = {
+      blockIdx: bestBlock.idx,
+      originX: bestBlock.left,
+      originY: bestBlock.top
+    };
+  }
+
+  function resolveDrawingCoords(item, blocks) {
+    if (!item?.anchor || !blocks.length) return item;
+    const cur = blocks[item.anchor.blockIdx];
+    if (!cur) return item;
+
+    const dx = cur.left - item.anchor.originX;
+    const dy = cur.top - item.anchor.originY;
+    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return item;
+
+    if (Array.isArray(item.points)) {
+      return {
+        ...item,
+        points: item.points.map(([px, py]) => [Math.round((px + dx) * 10) / 10, Math.round((py + dy) * 10) / 10])
+      };
+    }
+    return {
+      ...item,
+      x1: Math.round((item.x1 + dx) * 10) / 10,
+      y1: Math.round((item.y1 + dy) * 10) / 10,
+      x2: Math.round((item.x2 + dx) * 10) / 10,
+      y2: Math.round((item.y2 + dy) * 10) / 10
+    };
+  }
+
   function renderCardDrawings(card = getActiveCard()) {
     const svg = els.cardDrawLayer;
     if (!svg) return;
     svg.innerHTML = "";
     const list = Array.isArray(card?.drawings) ? card.drawings : [];
+    if (!list.length) return;
+    const blocks = getDrawAnchorBlocks();
     list.forEach(item => {
-      const el = createSvgDrawingElement(item);
+      const resolved = resolveDrawingCoords(item, blocks);
+      const el = createSvgDrawingElement(resolved);
       if (el) svg.appendChild(el);
     });
   }
@@ -2728,6 +2819,7 @@
         return;
       }
 
+      attachDrawingAnchor(finished);
       if (!Array.isArray(card.drawings)) card.drawings = [];
       card.drawings.push(finished);
       card.updatedAt = new Date().toISOString();
@@ -3273,6 +3365,9 @@
           const nextH = Math.max(minH, Math.min(maxH, Math.round(resizing.startH + dy * 2)));
           panel.style.height = `${nextH}px`;
         }
+        if (!state.isEditingCard && !els.cardModal.classList.contains("hidden")) {
+          renderCardDrawings(getActiveCard());
+        }
       });
 
       const finishResize = () => {
@@ -3284,8 +3379,9 @@
           width: Math.round(rect.width),
           height: Math.round(rect.height)
         }));
-        if (textSnow.enabled && !state.isEditingCard && !els.cardModal.classList.contains("hidden")) {
-          collectTextSnowShelves();
+        if (!state.isEditingCard && !els.cardModal.classList.contains("hidden")) {
+          renderCardDrawings(getActiveCard());
+          if (textSnow.enabled) collectTextSnowShelves();
         }
       };
 
@@ -3297,8 +3393,11 @@
           panel.style.width = "";
           panel.style.height = "";
           localStorage.removeItem(MODAL_SIZE_KEY);
-          if (textSnow.enabled && !state.isEditingCard && !els.cardModal.classList.contains("hidden")) {
-            requestAnimationFrame(() => collectTextSnowShelves());
+          if (!state.isEditingCard && !els.cardModal.classList.contains("hidden")) {
+            requestAnimationFrame(() => {
+              renderCardDrawings(getActiveCard());
+              if (textSnow.enabled) collectTextSnowShelves();
+            });
           }
           showToast("已恢复默认窗口大小");
         });
@@ -4862,6 +4961,9 @@
     window.addEventListener("pointerdown", bumpIdle, { passive: true });
     window.addEventListener("resize", () => {
       if (petState.cfg.enabled) snapPetToAnchor();
+      if (!state.isEditingCard && !els.cardModal.classList.contains("hidden")) {
+        renderCardDrawings(getActiveCard());
+      }
     });
 
     if (els.btnPetToggle && els.petPopover) {
