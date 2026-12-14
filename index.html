@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>KINDRED · 银凇密文知识库</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="styles.css?v=20261212-2">
+  <link rel="stylesheet" href="styles.css?v=20261214-1">
 </head>
 <body>
   <!-- 极北风雪微粒层 -->
@@ -473,7 +473,7 @@
           <button class="btn-ghost" id="btn-toggle-paper" title="切换阅读纸张质感">📜 纸张</button>
           <button class="btn-ghost" id="btn-toggle-card-search" title="在当前密文板内查找关键字 (Ctrl+F)">🔍 查找</button>
           <button class="btn-ghost" id="btn-toggle-draw" title="开启/关闭手绘荧光笔与图形标注">🖍 荧光笔</button>
-          <button class="btn-ghost" id="btn-toggle-card-edit">编辑</button>
+          <button class="btn-ghost" id="btn-toggle-card-edit" title="切换全文 Markdown 源码视图">源码</button>
           <button class="icon-btn" id="btn-card-pin" title="修辞置顶" aria-label="修辞置顶">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
           </button>
@@ -541,13 +541,30 @@
         </div>
       </div>
 
-      <!-- 阅读视图 -->
+      <!-- 就地读写一体化视图 -->
       <div class="modal-body" id="card-read-view">
         <div class="card-read-stage" id="card-read-stage">
           <div class="card-detail-meta" id="card-read-meta"></div>
-          <h1 class="card-detail-title" id="card-read-title"></h1>
-          <p class="card-detail-summary" id="card-read-summary"></p>
+          <h1 class="card-detail-title inline-editable" id="card-read-title" contenteditable="plaintext-only" data-placeholder="输入密文标题..."></h1>
+          <p class="card-detail-summary inline-editable" id="card-read-summary" contenteditable="plaintext-only" data-placeholder="点击添加核心摘要（显示在封面）..."></p>
           <div class="markdown-body" id="card-read-content"></div>
+
+          <!-- 文末无缝续写区（与纸张融为一体） -->
+          <div class="inline-append-box" id="inline-append-box">
+            <textarea id="inline-append-input" class="inline-append-input" rows="2" placeholder="点击此处直接续写...（支持 Markdown、公式、Ctrl+V 粘贴排版/截图，拖入图片或 .html；Ctrl+Enter 落版）"></textarea>
+            <div class="inline-append-tools">
+              <label class="btn-ghost btn-sm upload-inline-btn" for="inline-image-input" title="上传图片">
+                <span>🖼 图片</span>
+                <input type="file" id="inline-image-input" accept="image/*" multiple class="hidden">
+              </label>
+              <label class="btn-ghost btn-sm upload-inline-btn" for="inline-html-input" title="嵌入 HTML">
+                <span>📄 HTML</span>
+                <input type="file" id="inline-html-input" accept=".html,.htm,text/html" multiple class="hidden">
+              </label>
+              <button type="button" class="btn-primary btn-sm hidden" id="btn-inline-append-commit">落版保存 (Ctrl+Enter)</button>
+            </div>
+          </div>
+
           <canvas class="text-snow-canvas hidden" id="text-snow-canvas" aria-hidden="true"></canvas>
           <svg class="card-draw-layer" id="card-draw-layer" aria-label="手绘标注层"></svg>
         </div>
@@ -820,7 +837,7 @@
 
   <script src="assets/spine/spine-webgl.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-  <script src="data.js?v=20261212-2"></script>
-  <script src="app.js?v=20261212-2"></script>
+  <script src="data.js?v=20261214-1"></script>
+  <script src="app.js?v=20261214-1"></script>
 </body>
 </html>

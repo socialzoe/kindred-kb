@@ -141,6 +141,7 @@
     selectedMood: "全部",
     composerMood: "灵感",
     activeCardId: null,
+    draftCard: null,
     isEditingCard: false,
     editingEssayId: null,
     promotingEssayId: null,
@@ -1698,6 +1699,11 @@
     cardReadTitle: document.getElementById("card-read-title"),
     cardReadSummary: document.getElementById("card-read-summary"),
     cardReadContent: document.getElementById("card-read-content"),
+    inlineAppendBox: document.getElementById("inline-append-box"),
+    inlineAppendInput: document.getElementById("inline-append-input"),
+    inlineImageInput: document.getElementById("inline-image-input"),
+    inlineHtmlInput: document.getElementById("inline-html-input"),
+    btnInlineAppendCommit: document.getElementById("btn-inline-append-commit"),
     cardEditForm: document.getElementById("card-edit-form"),
     cardInputTitle: document.getElementById("card-input-title"),
     cardInputDomain: document.getElementById("card-input-domain"),
@@ -2184,20 +2190,157 @@
     renderEssays();
   }
 
-  // ==================== 知识密文弹窗逻辑 ====================
+  // ==================== 知识密文弹窗逻辑（就地读写一体化 + 可选源码视图） ====================
+  function splitMarkdownBlocks(md) {
+    const text = String(md || "").replace(/\r\n/g, "\n").trim();
+    if (!text) return [];
+    const lines = text.split("\n");
+    const blocks = [];
+    let buf = [];
+    let inFence = false;
+    let inMath = false;
+
+    const flush = () => {
+      if (buf.length) {
+        blocks.push(buf.join("\n"));
+        buf = [];
+      }
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      if (trimmed.startsWith("```")) {
+        buf.push(line);
+        inFence = !inFence;
+        if (!inFence) flush();
+        continue;
+      }
+      if (inFence) {
+        buf.push(line);
+        continue;
+      }
+
+      if (trimmed === "$$" || (trimmed.startsWith("$$") && !trimmed.endsWith("$$"))) {
+        buf.push(line);
+        inMath = !inMath;
+        if (!inMath) flush();
+        continue;
+      }
+      if (inMath) {
+        buf.push(line);
+        continue;
+      }
+
+      if (!trimmed) {
+        flush();
+        continue;
+      }
+      buf.push(line);
+    }
+    flush();
+    return blocks;
+  }
+
+  function renderMarkdownBlocks(md) {
+    const blocks = splitMarkdownBlocks(md);
+    if (!blocks.length) return "";
+    return blocks.map((block, idx) =>
+      `<div class="md-block" data-block-idx="${idx}" title="点击可直接修改此段">${renderMarkdown(block)}</div>`
+    ).join("\n");
+  }
+
+  function getActiveCard() {
+    if (state.activeCardId) {
+      return state.data.cards.find(c => c.id === state.activeCardId) || null;
+    }
+    return state.draftCard || null;
+  }
+
+  function ensureCardMaterialized() {
+    if (state.activeCardId) return getActiveCard();
+    if (!state.draftCard) return null;
+    const card = state.draftCard;
+    state.data.cards.unshift(card);
+    state.activeCardId = card.id;
+    state.draftCard = null;
+    if (state.domain !== card.domain) {
+      state.domain = card.domain;
+      state.selectedCategory = "全部";
+      state.expandedCategory = null;
+      syncDomainUi();
+    }
+    return card;
+  }
+
+  function renderCardInlineMeta(card) {
+    const dom = inferCardDomain(card);
+    const scope = inferCardScope(card);
+    const cat = card.category || "未分类";
+    const tagsStr = (card.tags || []).join(", ");
+
+    els.cardReadMeta.innerHTML = `
+      <select class="meta-inline-select" id="inline-meta-domain" title="切换工作学习 / 生活">
+        <option value="work" ${dom === "work" ? "selected" : ""}>ᛟ 工作学习</option>
+        <option value="life" ${dom === "life" ? "selected" : ""}>ᛒ 生活</option>
+      </select>
+      <select class="meta-inline-select" id="inline-meta-scope" title="切换通用知识 / 工程知识">
+        <option value="general" ${scope === "general" ? "selected" : ""}>✦ 通用知识</option>
+        <option value="project" ${scope === "project" ? "selected" : ""}>⚙ 工程知识</option>
+      </select>
+      <input type="text" class="meta-inline-input" id="inline-meta-category" list="category-suggestions" value="${escapeHtml(cat)}" placeholder="分类" title="点击修改堆叠分类">
+      <input type="text" class="meta-inline-input tags-input" id="inline-meta-tags" value="${escapeHtml(tagsStr)}" placeholder="#标签，逗号分隔" title="点击修改标签">
+      <span>· 最近刻录 ${formatDate(card.updatedAt || card.createdAt, true)}</span>
+    `;
+  }
+
+  function autoResizeTextarea(ta) {
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.max(44, ta.scrollHeight)}px`;
+  }
+
   function openCardModal(cardId, editMode = false, prefill = null) {
     state.activeCardId = cardId;
     state.isEditingCard = editMode;
     state.promotingEssayId = prefill?.fromEssayId || null;
 
-    const card = cardId ? state.data.cards.find(c => c.id === cardId) : null;
-    const catForColor = card ? card.category : (prefill?.category || "项目复盘");
-    const group = getCategoryGroup(catForColor);
+    let card = cardId ? state.data.cards.find(c => c.id === cardId) : null;
+    if (!card) {
+      const now = new Date().toISOString();
+      const defaultCat = state.domain === "life" ? "生活日常" : "项目复盘";
+      const defaultScope = state.selectedScope === "project" ? "project" : "general";
+      state.draftCard = {
+        id: generateId("card"),
+        domain: prefill?.domain || state.domain,
+        title: prefill?.title || "",
+        category: prefill?.category || defaultCat,
+        scope: prefill?.scope || defaultScope,
+        summary: prefill?.summary || "",
+        tags: parseTags(prefill?.tags || ""),
+        content: prefill?.content || "",
+        pinned: false,
+        createdAt: now,
+        updatedAt: now
+      };
+      // 从随笔一键沉淀时，直接落版创建以便立即可用
+      if (prefill?.fromEssayId) {
+        ensureCardMaterialized();
+        saveData();
+        renderAll();
+      }
+      card = getActiveCard();
+    } else {
+      state.draftCard = null;
+    }
+
+    const group = getCategoryGroup(card.category || "项目复盘");
     if (els.cardModalPanel) {
       els.cardModalPanel.setAttribute("data-group", group.key);
     }
 
-    if (editMode || !card) {
+    if (editMode) {
       setDrawMode(false);
       stopTextSnow();
       closeCardSearch(false);
@@ -2209,28 +2352,26 @@
       els.btnTogglePaper?.classList.add("hidden");
       els.btnToggleCardSearch.classList.add("hidden");
       els.btnToggleDraw.classList.add("hidden");
-      els.btnToggleCardEdit.classList.toggle("hidden", !card);
-      els.btnToggleCardEdit.textContent = "预览";
-      els.btnCardPin.classList.toggle("hidden", !card);
-      els.btnCardDelete.classList.toggle("hidden", !card);
+      els.btnToggleCardEdit.classList.remove("hidden");
+      els.btnToggleCardEdit.textContent = "排版";
+      els.btnCardPin.classList.toggle("hidden", !state.activeCardId);
+      els.btnCardDelete.classList.toggle("hidden", !state.activeCardId);
 
-      els.cardModalModeBadge.textContent = card ? "修订密文" : (prefill?.fromEssayId ? "随笔刻录" : "刻录新密文");
-      els.cardModalTitle.textContent = card ? "修订知识密文" : "刻录新密文板";
+      els.cardModalModeBadge.textContent = "全文源码";
+      els.cardModalTitle.textContent = "Markdown 源码";
 
-      const defaultCat = state.domain === "life" ? "生活日常" : "项目复盘";
-      const defaultScope = state.selectedScope === "project" ? "project" : "general";
-      els.cardInputTitle.value = card ? card.title : (prefill?.title || "");
-      els.cardInputDomain.value = card ? inferCardDomain(card) : (prefill?.domain || state.domain);
-      els.cardInputCategory.value = card ? card.category : (prefill?.category || defaultCat);
-      els.cardInputScope.value = card ? inferCardScope(card) : (prefill?.scope || defaultScope);
-      els.cardInputSummary.value = card ? (card.summary || "") : (prefill?.summary || "");
-      els.cardInputTags.value = card ? (card.tags || []).join(", ") : (prefill?.tags || "");
-      els.cardInputContent.value = card ? (card.content || "") : (prefill?.content || "");
+      els.cardInputTitle.value = card.title || "";
+      els.cardInputDomain.value = inferCardDomain(card);
+      els.cardInputCategory.value = card.category || "项目复盘";
+      els.cardInputScope.value = inferCardScope(card);
+      els.cardInputSummary.value = card.summary || "";
+      els.cardInputTags.value = (card.tags || []).join(", ");
+      els.cardInputContent.value = card.content || "";
 
-      if (card) {
+      if (state.activeCardId) {
         els.btnCardPin.classList.toggle("active-pin", !!card.pinned);
       }
-      setTimeout(() => els.cardInputTitle.focus(), 50);
+      setTimeout(() => els.cardInputContent.focus(), 50);
     } else {
       setDrawMode(false);
       els.cardEditForm.classList.add("hidden");
@@ -2240,40 +2381,33 @@
       els.btnToggleCardSearch.classList.remove("hidden");
       els.btnToggleDraw.classList.remove("hidden");
       els.btnToggleCardEdit.classList.remove("hidden");
-      els.btnToggleCardEdit.textContent = "编辑";
-      els.btnCardPin.classList.remove("hidden");
-      els.btnCardDelete.classList.remove("hidden");
+      els.btnToggleCardEdit.textContent = "源码";
+      els.btnCardPin.classList.toggle("hidden", !state.activeCardId);
+      els.btnCardDelete.classList.toggle("hidden", !state.activeCardId);
       els.btnCardPin.classList.toggle("active-pin", !!card.pinned);
 
       els.cardModalModeBadge.textContent = `${group.rune} ${card.category || "知识密文"}`;
-      els.cardModalTitle.textContent = "密文阅览";
+      els.cardModalTitle.textContent = state.activeCardId ? "密文板" : "新建密文板";
 
-      const tagsMeta = (card.tags || []).map(t => `<span class="tag">#${escapeHtml(t)}</span>`).join("");
-      const cardScope = inferCardScope(card);
-      const scopeBadge = `<span class="card-scope-badge scope-${cardScope}">${cardScope === "project" ? "⚙ 工程知识（当前工程）" : "✦ 通用知识（总结经验）"}</span>`;
-      els.cardReadMeta.innerHTML = `
-        ${scopeBadge}
-        <span>最近刻录 ${formatDate(card.updatedAt || card.createdAt, true)}</span>
-        <span>·</span>
-        <span>初始 ${formatDate(card.createdAt)}</span>
-        ${tagsMeta}
-      `;
-      els.cardReadTitle.textContent = card.title;
-      if (card.summary) {
-        els.cardReadSummary.textContent = card.summary;
-        els.cardReadSummary.classList.remove("hidden");
-      } else {
-        els.cardReadSummary.classList.add("hidden");
-      }
-      els.cardReadContent.innerHTML = renderMarkdown(card.content);
+      renderCardInlineMeta(card);
+      els.cardReadTitle.textContent = card.title || "";
+      els.cardReadSummary.textContent = card.summary || "";
+      els.cardReadSummary.classList.remove("hidden");
+      els.cardReadContent.innerHTML = renderMarkdownBlocks(card.content);
       applyCardAnnotations(els.cardReadContent, card.annotations || []);
       hydrateGitHubImages(els.cardReadContent);
       hydrateGitHubEmbeds(els.cardReadContent);
       renderCardDrawings(card);
+
+      if (els.inlineAppendInput) {
+        els.inlineAppendInput.value = "";
+        autoResizeTextarea(els.inlineAppendInput);
+        els.btnInlineAppendCommit?.classList.add("hidden");
+      }
+
       if (cardSearchState.open && cardSearchState.query) {
         applyInCardSearchHighlights(false);
       } else if (state.search.trim()) {
-        // 如果是从全局搜索点进卡片，自动打开卡片内查找并高亮关键字
         cardSearchState.open = true;
         cardSearchState.query = state.search.trim();
         els.cardSearchInput.value = cardSearchState.query;
@@ -2282,18 +2416,26 @@
       } else {
         closeCardSearch(false);
       }
+
+      if (!state.activeCardId && !card.title) {
+        setTimeout(() => els.cardReadTitle.focus(), 60);
+      }
     }
 
     restoreCardModalSize();
     hideAllAnnotationOverlays();
     els.cardModal.classList.remove("hidden");
-    if (!editMode && card) {
+    if (!editMode) {
       requestAnimationFrame(() => startTextSnow());
     }
     notifyPetEvent("modalChange");
   }
 
   function closeCardModal() {
+    // 若文末续写框还有未提交的文字，关闭前自动落版保存
+    if (els.inlineAppendInput && els.inlineAppendInput.value.trim()) {
+      commitInlineAppend(true);
+    }
     setDrawMode(false);
     stopTextSnow();
     closeCardSearch(false);
@@ -2302,9 +2444,35 @@
     hideAllAnnotationOverlays();
     els.cardModal.classList.add("hidden");
     state.activeCardId = null;
+    state.draftCard = null;
     state.isEditingCard = false;
     state.promotingEssayId = null;
     notifyPetEvent("modalChange");
+  }
+
+  function commitInlineAppend(silent = false) {
+    const val = (els.inlineAppendInput?.value || "").trim();
+    if (!val) return;
+    const card = ensureCardMaterialized();
+    if (!card) return;
+    if (!card.title) {
+      card.title = stripMarkdown(val).slice(0, 26) || "未命名密文板";
+      els.cardReadTitle.textContent = card.title;
+    }
+    card.content = card.content ? `${card.content.replace(/\s+$/, "")}\n\n${val}` : val;
+    card.updatedAt = new Date().toISOString();
+    els.inlineAppendInput.value = "";
+    autoResizeTextarea(els.inlineAppendInput);
+    els.btnInlineAppendCommit?.classList.add("hidden");
+    saveData();
+    renderAll();
+    els.btnCardPin.classList.remove("hidden");
+    els.btnCardDelete.classList.remove("hidden");
+    refreshActiveCardAnnotationsView();
+    if (!silent) {
+      showToast("已落版保存");
+      notifyPetEvent("save");
+    }
   }
 
   // ==================== 密文板内部关键字查找与高亮 ====================
@@ -3656,18 +3824,17 @@
     });
   }
 
-  function getActiveCard() {
-    if (!state.activeCardId) return null;
-    return state.data.cards.find(c => c.id === state.activeCardId) || null;
-  }
-
   function refreshActiveCardAnnotationsView() {
     const card = getActiveCard();
     if (!card || state.isEditingCard) return;
-    els.cardReadContent.innerHTML = renderMarkdown(card.content);
+    els.cardReadContent.innerHTML = renderMarkdownBlocks(card.content);
     applyCardAnnotations(els.cardReadContent, card.annotations || []);
     hydrateGitHubImages(els.cardReadContent);
     hydrateGitHubEmbeds(els.cardReadContent);
+    renderCardDrawings(card);
+    if (textSnow.enabled) {
+      requestAnimationFrame(() => collectTextSnowShelves());
+    }
   }
 
   function openAnnotationEditorPopover(payload) {
@@ -4121,15 +4288,15 @@
       const defaultCat = state.domain === "life" ? "生活日常" : "项目复盘";
       const cat = state.expandedCategory || (state.selectedCategory !== "全部" ? state.selectedCategory : defaultCat);
       const scope = state.selectedScope === "project" ? "project" : "general";
-      openCardModal(null, true, { category: cat, domain: state.domain, scope });
+      openCardModal(null, false, { category: cat, domain: state.domain, scope });
     });
 
     els.btnNewCard.addEventListener("click", () => {
       const defaultCat = state.domain === "life" ? "生活日常" : "项目复盘";
       const cat = state.expandedCategory || (state.selectedCategory !== "全部" ? state.selectedCategory : defaultCat);
-      openCardModal(null, true, { category: cat, domain: state.domain });
+      openCardModal(null, false, { category: cat, domain: state.domain });
     });
-    els.btnEmptyNewCard.addEventListener("click", () => openCardModal(null, true, { domain: state.domain }));
+    els.btnEmptyNewCard.addEventListener("click", () => openCardModal(null, false, { domain: state.domain }));
 
     // 单张卡片点击 & 分组标题快捷新增
     els.cardsGrid.addEventListener("click", (e) => {
@@ -4137,7 +4304,7 @@
       if (quickAdd) {
         const defaultCat = state.domain === "life" ? "生活日常" : "项目复盘";
         const cat = state.expandedCategory || (state.selectedCategory !== "全部" ? state.selectedCategory : defaultCat);
-        openCardModal(null, true, {
+        openCardModal(null, false, {
           category: cat,
           domain: state.domain,
           scope: quickAdd.dataset.quickAddScope
@@ -4166,9 +4333,184 @@
     });
 
     els.btnToggleCardEdit.addEventListener("click", () => {
-      if (!state.activeCardId) return;
+      if (!state.activeCardId && !state.draftCard) return;
+      if (state.isEditingCard && els.cardEditForm) {
+        // 从源码切回排版视图前自动同步源码修改
+        const card = ensureCardMaterialized();
+        if (card) {
+          card.title = els.cardInputTitle.value.trim() || card.title || "未命名密文板";
+          card.domain = els.cardInputDomain.value === "life" ? "life" : "work";
+          card.category = els.cardInputCategory.value.trim() || "未分类";
+          card.scope = els.cardInputScope.value === "project" ? "project" : "general";
+          card.summary = els.cardInputSummary.value.trim();
+          card.tags = parseTags(els.cardInputTags.value);
+          card.content = els.cardInputContent.value.trim();
+          card.updatedAt = new Date().toISOString();
+          saveData();
+          renderAll();
+        }
+      }
       openCardModal(state.activeCardId, !state.isEditingCard);
     });
+
+    // 就地编辑：顶部属性（界域 / 知识属性 / 分类 / 标签）
+    els.cardReadMeta.addEventListener("change", (e) => {
+      const card = ensureCardMaterialized();
+      if (!card) return;
+      const id = e.target.id;
+      if (id === "inline-meta-domain") {
+        card.domain = e.target.value === "life" ? "life" : "work";
+      } else if (id === "inline-meta-scope") {
+        card.scope = e.target.value === "project" ? "project" : "general";
+      } else if (id === "inline-meta-category") {
+        card.category = e.target.value.trim() || "未分类";
+        const g = getCategoryGroup(card.category);
+        els.cardModalPanel?.setAttribute("data-group", g.key);
+        els.cardModalModeBadge.textContent = `${g.rune} ${card.category}`;
+      } else if (id === "inline-meta-tags") {
+        card.tags = parseTags(e.target.value);
+      } else {
+        return;
+      }
+      card.updatedAt = new Date().toISOString();
+      saveData();
+      renderAll();
+      showToast("已更新密文属性");
+    });
+
+    // 就地编辑：标题 & 摘要
+    els.cardReadTitle.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        els.cardReadTitle.blur();
+      }
+    });
+    els.cardReadTitle.addEventListener("blur", () => {
+      const nextTitle = els.cardReadTitle.textContent.replace(/\r?\n/g, " ").trim();
+      const card = getActiveCard();
+      if (!card) return;
+      if (!nextTitle && !state.activeCardId) return;
+      if (nextTitle !== (card.title || "")) {
+        const savedCard = ensureCardMaterialized();
+        savedCard.title = nextTitle || "未命名密文板";
+        els.cardReadTitle.textContent = savedCard.title;
+        savedCard.updatedAt = new Date().toISOString();
+        saveData();
+        renderAll();
+        els.btnCardPin.classList.remove("hidden");
+        els.btnCardDelete.classList.remove("hidden");
+      }
+    });
+
+    els.cardReadSummary.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        els.cardReadSummary.blur();
+      }
+    });
+    els.cardReadSummary.addEventListener("blur", () => {
+      const nextSummary = els.cardReadSummary.textContent.replace(/\r?\n/g, " ").trim();
+      const card = getActiveCard();
+      if (!card || nextSummary === (card.summary || "")) return;
+      const savedCard = ensureCardMaterialized();
+      savedCard.summary = nextSummary;
+      savedCard.updatedAt = new Date().toISOString();
+      saveData();
+      renderAll();
+    });
+
+    // 就地编辑：正文分段点击直接修改（不影响划词批注与图片点击）
+    els.cardReadContent.addEventListener("click", (e) => {
+      if (drawState.active || state.isEditingCard) return;
+      if (e.target.closest("a, button, img.md-image, mark.md-annotation, .md-html-embed, .inline-block-editor")) return;
+      const sel = window.getSelection();
+      if (sel && !sel.isCollapsed && sel.toString().trim().length > 0) return;
+
+      const blockEl = e.target.closest(".md-block");
+      if (!blockEl) return;
+      const blockIdx = Number(blockEl.dataset.blockIdx);
+      const card = getActiveCard();
+      if (!card || Number.isNaN(blockIdx)) return;
+
+      const blocks = splitMarkdownBlocks(card.content);
+      if (blockIdx < 0 || blockIdx >= blocks.length) return;
+
+      const ta = document.createElement("textarea");
+      ta.className = "inline-block-editor";
+      ta.value = blocks[blockIdx];
+      blockEl.innerHTML = "";
+      blockEl.appendChild(ta);
+      autoResizeTextarea(ta);
+      bindTextareaImageDropAndPaste(ta);
+      ta.focus();
+
+      let closed = false;
+      const finishBlockEdit = (saveChanges) => {
+        if (closed) return;
+        closed = true;
+        if (saveChanges) {
+          const updatedVal = ta.value.trim();
+          const nextBlocks = splitMarkdownBlocks(card.content);
+          if (updatedVal) {
+            nextBlocks[blockIdx] = updatedVal;
+          } else {
+            nextBlocks.splice(blockIdx, 1);
+          }
+          const nextContent = nextBlocks.join("\n\n");
+          if (nextContent !== (card.content || "")) {
+            const savedCard = ensureCardMaterialized();
+            savedCard.content = nextContent;
+            savedCard.updatedAt = new Date().toISOString();
+            saveData();
+            renderAll();
+            showToast("已保存本段修改");
+          }
+        }
+        refreshActiveCardAnnotationsView();
+      };
+
+      ta.addEventListener("input", () => autoResizeTextarea(ta));
+      ta.addEventListener("keydown", (ev) => {
+        if ((ev.ctrlKey || ev.metaKey) && ev.key === "Enter") {
+          ev.preventDefault();
+          finishBlockEdit(true);
+        } else if (ev.key === "Escape") {
+          ev.preventDefault();
+          ev.stopPropagation();
+          finishBlockEdit(false);
+        }
+      });
+      ta.addEventListener("blur", () => finishBlockEdit(true));
+    });
+
+    // 文末无缝续写区
+    if (els.inlineAppendInput) {
+      bindTextareaImageDropAndPaste(els.inlineAppendInput);
+      els.inlineAppendInput.addEventListener("input", () => {
+        autoResizeTextarea(els.inlineAppendInput);
+        const hasVal = els.inlineAppendInput.value.trim().length > 0;
+        els.btnInlineAppendCommit?.classList.toggle("hidden", !hasVal);
+      });
+      els.inlineAppendInput.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+          e.preventDefault();
+          commitInlineAppend(false);
+        }
+      });
+      els.btnInlineAppendCommit?.addEventListener("click", () => commitInlineAppend(false));
+      els.inlineImageInput?.addEventListener("change", async (e) => {
+        await handleImageFilesForTextarea(e.target.files, els.inlineAppendInput);
+        autoResizeTextarea(els.inlineAppendInput);
+        els.btnInlineAppendCommit?.classList.toggle("hidden", !els.inlineAppendInput.value.trim());
+        e.target.value = "";
+      });
+      els.inlineHtmlInput?.addEventListener("change", async (e) => {
+        await handleHtmlFilesForTextarea(e.target.files, els.inlineAppendInput);
+        autoResizeTextarea(els.inlineAppendInput);
+        els.btnInlineAppendCommit?.classList.toggle("hidden", !els.inlineAppendInput.value.trim());
+        e.target.value = "";
+      });
+    }
 
     els.btnCancelCardEdit.addEventListener("click", () => {
       if (state.activeCardId) {
@@ -4259,7 +4601,7 @@
         const defaultCat = essayDomain === "life"
           ? "生活日常"
           : (essay.mood === "复盘" ? "项目复盘" : (essay.mood === "灵感" ? "使用指南" : "技术沉淀"));
-        openCardModal(null, true, {
+        openCardModal(null, false, {
           fromEssayId: essay.id,
           domain: essayDomain,
           title: essay.title || stripMarkdown(essay.content).slice(0, 24),
